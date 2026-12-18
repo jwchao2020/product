@@ -199,7 +199,7 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
                 if (sr.status == tv::ServiceStartStatus::Failed && !sr.error.empty()) {
                     std::wstring text = tv::i18n::toWide(sr.error);
                     OutputDebugStringW(text.c_str());
-                    MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONWARNING);
+                    MessageBoxW(nullptr, text.c_str(), L"共产", MB_ICONWARNING);
                 }
                 if (sr.status == tv::ServiceStartStatus::AlreadyRunning ||
                     sr.status == tv::ServiceStartStatus::Started) {
@@ -250,7 +250,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
             startupWarningText.clear();
         }
         if (!quitting && !text.empty()) {
-            MessageBoxW(window, text.c_str(), L"TailRemote", MB_ICONWARNING);
+            MessageBoxW(window, text.c_str(), L"共产", MB_ICONWARNING);
         }
         return 0;
     }
@@ -372,7 +372,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = messages; wc.hInstance = instance; wc.lpszClassName = L"TailRemoteHost";
     RegisterClassW(&wc);
-    HWND window = CreateWindowW(wc.lpszClassName, L"TailRemote", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
+    HWND window = CreateWindowW(wc.lpszClassName, L"共产", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
     if (!window) {
         CloseHandle(traySingle);
         if (hostSingle) CloseHandle(hostSingle);
@@ -380,7 +380,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     }
     icon.hWnd = window; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = tray; icon.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
-    wcscpy_s(icon.szTip,L"TailRemote");
+    wcscpy_s(icon.szTip,L"共产");
     Shell_NotifyIconW(NIM_ADD, &icon);
     stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int result = 0;
@@ -395,7 +395,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
-                MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);
+                MessageBoxW(nullptr, text.c_str(), L"共产", MB_ICONERROR);
                 result = 1;
             }
             PostMessageW(window,WM_CLOSE,0,0);

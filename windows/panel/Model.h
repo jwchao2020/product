@@ -392,7 +392,7 @@ inline WakeCallResult wakePeer(const std::string &peerKey) {
     WinHttpSetTimeouts(http.get(), 2000, 2000, 3000, 12000);
     Internet conn(WinHttpConnect(http.get(), L"127.0.0.1", apiPort(), 0), WinHttpCloseHandle);
     if (!conn) {
-        res.error = "Could not connect to TailRemote host.";
+        res.error = "Could not connect to 共产 host.";
         return res;
     }
     auto bodyDoc = tv::MutJsonDoc::object();
@@ -406,7 +406,7 @@ inline WakeCallResult wakePeer(const std::string &peerKey) {
     if (!req || !WinHttpSetOption(req.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof redirects) ||
         !WinHttpSendRequest(req.get(), headers, -1, body.data(), DWORD(body.size()), DWORD(body.size()), 0) ||
         !WinHttpReceiveResponse(req.get(), nullptr)) {
-        res.error = "TailRemote host did not respond.";
+        res.error = "共产 host did not respond.";
         return res;
     }
     DWORD status = 0, sz = sizeof status;

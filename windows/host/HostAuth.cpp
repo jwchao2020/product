@@ -349,7 +349,7 @@ void registerDirectAuth(http::Server& srv, std::mutex& mutex, const DirectConfig
 
         if (r.path == "/api/auth" && r.method == "POST") {
             if (!originMatches(r.get_header_value("Origin"), origin)) {
-                replyError(res, "Open this action from TailRemote.", 403);
+                replyError(res, "Open this action from 共产.", 403);
                 return http::Server::HandlerResponse::Handled;
             }
             if (!checkBodyLimit(r, res)) {
@@ -398,7 +398,7 @@ void registerDirectAuth(http::Server& srv, std::mutex& mutex, const DirectConfig
             }
             if (r.method != "GET" && r.method != "HEAD") {
                 if (!originMatches(r.get_header_value("Origin"), origin)) {
-                    replyError(res, "Open this action from TailRemote.", 403);
+                    replyError(res, "Open this action from 共产.", 403);
                     return http::Server::HandlerResponse::Handled;
                 }
                 if (!checkBodyLimit(r, res)) {
