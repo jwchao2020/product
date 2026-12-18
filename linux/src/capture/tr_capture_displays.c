@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "tr_x11.h"
 #include "tr_capture_internal.h"
 #include "tr_json.h"
 #include "tr_proc.h"
@@ -24,6 +25,9 @@ static int run_hyprctl(const char *const argv[], char **out_buf, size_t *out_len
 }
 
 int tr_capture_list_displays(tr_display_t *out, int max_out) {
+#ifdef TAILREMOTE_HAS_X11
+    if (tr_x11_active()) return tr_x11_displays(out, max_out);
+#endif
     if (!out || max_out <= 0) {
         return -1;
     }

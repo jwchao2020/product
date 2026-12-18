@@ -1,3 +1,4 @@
+#include "tr_x11.h"
 #include "tr_capture.h"
 #include "tr_encoder.h"
 #include "host/tr_host.h"
@@ -61,7 +62,7 @@ static void resolve_default_web_dir(char *out, size_t cap) {
 
 static void print_help(void) {
     printf(
-        "TailRemote %s (Linux / Omarchy native host)\n\n"
+        "TailRemote %s (Linux native host)\n\n"
         "Usage:\n"
         "  tailremote                  Open the native Wayland Hub UI (or 'up' when headless)\n"
         "  tailremote panel [options]  Open the native Wayland / Omarchy Hub UI\n"
@@ -275,6 +276,19 @@ static void print_local_diagnostics(void) {
     }
 
     const char *pw_state = probe_pipewire_state();
+#ifdef TAILREMOTE_HAS_X11
+    if (tr_x11_active()) {
+        tr_display_t outputs[16];
+        int n = tr_x11_displays(outputs, 16);
+        printf("X11:        %d monitors, pipewire=%s, clipboard=unsupported\n",
+               n < 0 ? 0 : n, pw_state);
+        for (int i = 0; i < n; i++)
+            printf("            %s %dx%d%+d%+d%s\n", outputs[i].id, outputs[i].width,
+                   outputs[i].height, outputs[i].x, outputs[i].y,
+                   outputs[i].primary ? " primary" : "");
+        return;
+    }
+#endif
     bool has_wl_clip = has_executable_in_path("wl-copy") && has_executable_in_path("wl-paste");
     printf("Subsystems: pipewire=%s, wl-clipboard=%s\n",
            pw_state, has_wl_clip ? "ok" : "missing");
@@ -339,6 +353,9 @@ static bool detect_hyprland(void) {
 }
 
 static const char *detect_platform_tag(const tr_jv_t *status_root) {
+#ifdef TAILREMOTE_HAS_X11
+    if (tr_x11_active()) return "linux/x11";
+#endif
     if (status_root != NULL) {
         if (tr_jv_is_obj(tr_jv_get(status_root, "omarchy"))) {
             return "linux/omarchy";
@@ -681,6 +698,12 @@ static int cmd_panel(int argc, char **argv) {
     if (cfg.render_preview_path && cfg.render_preview_path[0]) {
         return tr_panel_render_preview(&cfg);
     }
+#ifdef TAILREMOTE_HAS_X11
+    if (tr_x11_active()) {
+        fprintf(stderr, "The Hub requires Wayland. On X11 use tailremote up or tailremote up --direct.\n");
+        return 1;
+    }
+#endif
     return tr_panel_run(&cfg);
 }
 

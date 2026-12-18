@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TailRemote X11 (Start LAN sharing)
+Name[zh_CN]=TailRemote X11（启动局域网共享）
+Comment=Start the remote desktop host on all interfaces. Press Ctrl+C in the terminal to stop.
+Comment[zh_CN]=在所有网络接口启动远程桌面，终端按 Ctrl+C 停止。
+Exec=tailremote up --direct
+Icon=tailremote
+Terminal=true
+Categories=Network;RemoteAccess;

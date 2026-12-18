@@ -149,6 +149,15 @@ set(TR_LINUX_SOURCES
 )
 
 add_executable(tailremote ${TR_LINUX_SOURCES})
+option(TAILREMOTE_X11 "Enable native X11 when development libraries are available" ON)
+if(TAILREMOTE_X11)
+  pkg_check_modules(XDESK IMPORTED_TARGET x11 xrandr xtst xfixes xcb)
+  if(XDESK_FOUND)
+    target_sources(tailremote PRIVATE src/tr_x11.c)
+    target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_X11=1)
+    target_link_libraries(tailremote PRIVATE PkgConfig::XDESK)
+  endif()
+endif()
 target_include_directories(tailremote PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"

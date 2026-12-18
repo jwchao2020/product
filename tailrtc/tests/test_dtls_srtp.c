@@ -371,6 +371,16 @@ static void test_rfc3711_known_answer_vector(void)
     CHECK(pkt_len == 28);
     CHECK(memcmp(pkt + 12, plain_payload, sizeof(plain_payload)) == 0);
 
+    /* A second packet checks MAC reset independently of the receiver backend. */
+    pkt_len = build_rtp_packet(pkt, 0xCAFEBABEu, 0x1235u, 0xDECADE01u, 0, 0,
+                               plain_payload, sizeof(plain_payload));
+    CHECK(tailrtc_srtp_protect_rtp(tx, pkt, &pkt_len, (int)sizeof(pkt)) == 0);
+    CHECK(pkt_len == 38);
+    memcpy(auth_in, pkt, 28);
+    memset(auth_in + 28, 0, 4);
+    CHECK(tailrtc_hmac_sha1(exp_k_a, sizeof(exp_k_a), auth_in, 32, digest) == 0);
+    CHECK(memcmp(pkt + 28, digest, 10) == 0);
+
     tailrtc_srtp_destroy(tx);
     tailrtc_srtp_destroy(rx);
 }

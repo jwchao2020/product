@@ -57,6 +57,9 @@ typedef struct tr_input_output {
 } tr_input_output_t;
 
 struct tr_input {
+#ifdef TAILREMOTE_HAS_X11
+    struct tr_x11_input *x11;
+#endif
     pthread_mutex_t lock;
 
     struct wl_display *display;

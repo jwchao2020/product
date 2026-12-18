@@ -220,12 +220,14 @@ static int srtp_compute_rtp_tag(srtp_hmac_ctx_t *hmac,
 
 #if defined(TAILRTC_CRYPTO_OPENSSL)
     size_t digest_len = 0u;
-    int ok = (*hmac != NULL) &&
-             EVP_MAC_init(*hmac, NULL, 0u, NULL) == 1 &&
-             EVP_MAC_update(*hmac, pkt, auth_len) == 1 &&
-             EVP_MAC_update(*hmac, roc_be, sizeof(roc_be)) == 1 &&
-             EVP_MAC_final(*hmac, digest, &digest_len, sizeof(digest)) == 1 &&
+    /* Keep the keyed template pristine across packets on OpenSSL 3.0.2. */
+    EVP_MAC_CTX *mac = *hmac ? EVP_MAC_CTX_dup(*hmac) : NULL;
+    int ok = mac &&
+             EVP_MAC_update(mac, pkt, auth_len) == 1 &&
+             EVP_MAC_update(mac, roc_be, sizeof(roc_be)) == 1 &&
+             EVP_MAC_final(mac, digest, &digest_len, sizeof(digest)) == 1 &&
              digest_len == sizeof(digest);
+    EVP_MAC_CTX_free(mac);
     if (ok) {
         memcpy(tag_out, digest, SRTP_AUTH_TAG_LEN);
     }
@@ -258,11 +260,13 @@ static int srtp_compute_rtcp_tag(srtp_hmac_ctx_t *hmac,
     uint8_t digest[20];
 #if defined(TAILRTC_CRYPTO_OPENSSL)
     size_t digest_len = 0u;
-    int ok = (*hmac != NULL) &&
-             EVP_MAC_init(*hmac, NULL, 0u, NULL) == 1 &&
-             EVP_MAC_update(*hmac, pkt, auth_len) == 1 &&
-             EVP_MAC_final(*hmac, digest, &digest_len, sizeof(digest)) == 1 &&
+    /* Keep the keyed template pristine across packets on OpenSSL 3.0.2. */
+    EVP_MAC_CTX *mac = *hmac ? EVP_MAC_CTX_dup(*hmac) : NULL;
+    int ok = mac &&
+             EVP_MAC_update(mac, pkt, auth_len) == 1 &&
+             EVP_MAC_final(mac, digest, &digest_len, sizeof(digest)) == 1 &&
              digest_len == sizeof(digest);
+    EVP_MAC_CTX_free(mac);
     if (ok) {
         memcpy(tag_out, digest, SRTP_AUTH_TAG_LEN);
     }
