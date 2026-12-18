@@ -29,7 +29,7 @@ desktop-file-validate "$entry"
 doc="$p/usr/share/doc/tailremote-x11"
 install -Dm644 LICENSE "$doc/copyright"
 install -m644 THIRD_PARTY_LICENSES.md linux/X11.md linux/GNOME.md "$doc/"
-echo "https://github.com/spinor001/tailremote/tree/$(git rev-parse HEAD)" >"$doc/source-url"
+echo "https://github.com/spinor001/gongchan/tree/$(git rev-parse HEAD)" >"$doc/source-url"
 find "$p" -type d -exec chmod 755 {} +
 find "$p" -type f ! -path '*/bin/tailremote' -exec chmod 644 {} +
 cd "$tmp"
@@ -42,7 +42,7 @@ Architecture: amd64
 Section: net
 Priority: optional
 Maintainer: spinor001 <42192235+spinor001@users.noreply.github.com>
-Homepage: https://github.com/spinor001/tailremote
+Homepage: https://github.com/spinor001/gongchan
 Installed-Size: $(du -sk pkg/usr | cut -f1)
 Depends: ${deps#shlibs:Depends=}
 Recommends: libva2, libva-drm2, pipewire

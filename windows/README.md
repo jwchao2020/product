@@ -1,6 +1,6 @@
 # 共产 · Windows 10/11 x64
 
-在[本项目发布页](https://github.com/spinor001/tailremote/releases/latest)选择 `Gongchan-2.1.0-windows-x64-setup.exe` 或便携版 ZIP。安装器未签名。使用 PowerShell 的 Get-FileHash 核对 SHA256SUMS，便携版需完整解压后启动 TailRemote.exe。为兼容原版，安装目录、服务、注册表和命令名均沿用 TailRemote。请从本仓库发布页手动升级，原版更新通道指向上游。
+在[本项目发布页](https://github.com/spinor001/gongchan/releases/latest)选择 `Gongchan-2.1.0-windows-x64-setup.exe` 或便携版 ZIP。安装器未签名。使用 PowerShell 的 Get-FileHash 核对 SHA256SUMS，便携版需完整解压后启动 TailRemote.exe。为兼容原版，安装目录、服务、注册表和命令名均沿用 TailRemote。请从本仓库发布页手动升级，原版更新通道指向上游。
 
 # Windows host
 

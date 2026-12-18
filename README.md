@@ -1,6 +1,6 @@
 # 共产 · 远程桌面
 
-[下载发布版](https://github.com/spinor001/tailremote/releases/latest) · [Ubuntu GNOME Wayland 和 X11](linux/GNOME.md) · [Windows x64](windows/README.md)
+[下载发布版](https://github.com/spinor001/gongchan/releases/latest) · [Ubuntu GNOME Wayland 和 X11](linux/GNOME.md) · [Windows x64](windows/README.md)
 
 这是基于 [TailRemote](https://github.com/LewisOrton/tailremote) 的社区分叉。应用显示名为「共产」，命令、程序文件名和设置标识保留兼容性。Windows 安装包未签名，请核对本仓库发布页的 SHA256SUMS。请使用本仓库发布页进行升级。
 
