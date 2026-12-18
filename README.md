@@ -4,13 +4,19 @@
 
 这是基于 [TailRemote](https://github.com/LewisOrton/tailremote) 的社区分叉。应用显示名为「共产」，命令、程序文件名和设置标识保留兼容性。Windows 安装包未签名，请核对本仓库发布页的 SHA256SUMS。请使用本仓库发布页进行升级。
 
-### 安卓手机跨网连接
+### Tailscale 官方下载与跨网连接
 
-[下载 Tailscale 官方最新版 APK](https://pkgs.tailscale.com/stable/tailscale-android-universal-latest.apk) · [官网稳定版列表](https://pkgs.tailscale.com/stable/#android) · [Google Play](https://play.google.com/store/apps/details?id=com.tailscale.ipn)
+**macOS** · [最新稳定版安装包（.pkg）](https://pkgs.tailscale.com/stable/Tailscale-latest-macos.pkg) · [Mac App Store](https://apps.apple.com/ca/app/tailscale/id1475387142?mt=12)
+
+**iOS / iPadOS** · [在 App Store 下载 Tailscale](https://apps.apple.com/us/app/tailscale/id1470499037?ls=1)
+
+<a href="https://apps.apple.com/us/app/tailscale/id1470499037?ls=1"><img src="docs/assets/tailscale-ios-qr.png" width="246" alt="用 iPhone 或 iPad 扫码下载 Tailscale"></a>
+
+**Android** · [下载 Tailscale 官方最新版 APK](https://pkgs.tailscale.com/stable/tailscale-android-universal-latest.apk) · [官网稳定版列表](https://pkgs.tailscale.com/stable/#android) · [Google Play](https://play.google.com/store/apps/details?id=com.tailscale.ipn)
 
 <a href="https://pkgs.tailscale.com/stable/tailscale-android-universal-latest.apk"><img src="docs/assets/tailscale-android-apk-qr.png" width="258" alt="扫码下载 Tailscale 官方 Android 通用 APK"></a>
 
-此二维码用于下载 Tailscale，适用于 Android 8 及以上。直接安装 APK 后需手动更新。
+上方二维码用于下载 Tailscale 安卓版，适用于 Android 8 及以上。直接安装 APK 后需手动更新。
 
 1. 电脑和手机登录同一个 Tailscale 私有网络，手机开启 VPN 并确认能看到电脑。
 2. 在电脑上启动「共产」。使用直连模式时，将连接链接中的局域网 IP 换成电脑的 Tailscale IPv4 地址，保留端口和连接码。已配置 Tailscale Serve 的用户可直接使用主机显示的 HTTPS 链接。
