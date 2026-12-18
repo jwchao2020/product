@@ -1,3 +1,4 @@
+#include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_input_keymap.h"
 #include "tr_input_wayland_internal.h"
@@ -326,6 +327,9 @@ void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods)
     }
 
     const uint32_t keycode = dom_code_to_evdev(dom_code);
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in->gnome) { tr_gnome_key(in, keycode, down); return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in->x11) { tr_x11_key(in, keycode, down, mods); return; }
 #endif

@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_capture_internal.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
@@ -429,6 +430,12 @@ int tr_capture_start(tr_capture_t *cap) {
     void *(*worker)(void *) = capture_thread_main;
 #ifdef TAILREMOTE_HAS_X11
     if (tr_x11_active()) worker = tr_x11_capture;
+#endif
+#ifdef TAILREMOTE_HAS_GNOME
+    if (tr_gnome_active()) {
+        if (!cap->gnome_input || !cap->connected) return -1;
+        worker = tr_gnome_capture;
+    }
 #endif
     if (worker == capture_thread_main) tr_capture_wake_dpms();
     atomic_store(&cap->stop_req, false);

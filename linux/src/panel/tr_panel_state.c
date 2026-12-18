@@ -121,7 +121,7 @@ bool tr_panel_autostart_set_enabled(bool enable) {
     fprintf(fp,
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=TailRemote\n"
+            "Name=共产\n"
             "Exec=tailremote up\n"
             "X-GNOME-Autostart-enabled=true\n");
     fclose(fp);

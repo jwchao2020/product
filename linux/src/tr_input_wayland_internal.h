@@ -57,6 +57,10 @@ typedef struct tr_input_output {
 } tr_input_output_t;
 
 struct tr_input {
+#ifdef TAILREMOTE_HAS_GNOME
+    bool gnome;
+    struct tr_gnome_session *remote;
+#endif
 #ifdef TAILREMOTE_HAS_X11
     struct tr_x11_input *x11;
 #endif

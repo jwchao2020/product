@@ -165,7 +165,7 @@ target_include_directories(tailremote PRIVATE
   "${CMAKE_CURRENT_BINARY_DIR}"
 )
 if(NOT DEFINED TAILREMOTE_VERSION)
-  set(TAILREMOTE_VERSION "2.0.0")
+  set(TAILREMOTE_VERSION "2.1.0")
 endif()
 target_compile_definitions(tailremote PRIVATE
   TAILREMOTE_VERSION="${TAILREMOTE_VERSION}"
@@ -193,6 +193,15 @@ target_link_libraries(tailremote PRIVATE
   pthread
   m
 )
+option(TAILREMOTE_GNOME "Build GNOME Wayland backend when dependencies are available" ON)
+if(PIPEWIRE_FOUND AND TAILREMOTE_GNOME)
+  pkg_check_modules(GIO IMPORTED_TARGET gio-2.0)
+  if(GIO_FOUND)
+    target_sources(tailremote PRIVATE src/tr_gnome.c)
+    target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_GNOME=1)
+    target_link_libraries(tailremote PRIVATE PkgConfig::GIO)
+  endif()
+endif()
 if(PIPEWIRE_FOUND)
   target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_PIPEWIRE=1)
   target_link_libraries(tailremote PRIVATE PkgConfig::PIPEWIRE)

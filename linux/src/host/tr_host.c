@@ -335,7 +335,7 @@ static bool refresh_tailscale_state(tr_host_t *host, bool force_query) {
                 if (!was_ready) {
                     char note[384];
                     snprintf(note, sizeof(note), "Listening at %s", fresh.url);
-                    tr_omarchy_notify("TailRemote ready", note);
+                    tr_omarchy_notify("共产 ready", note);
                 }
                 return false;
             }
@@ -434,9 +434,9 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
     if (notify_ver[0]) {
         char body[192];
         snprintf(body, sizeof(body),
-                 "TailRemote v%s is available. Click Update in the TailRemote panel to upgrade.",
+                 "共产 v%s is available. Click Update in the 共产 panel to upgrade.",
                  notify_ver);
-        (void)tr_omarchy_notify("TailRemote update available", body);
+        (void)tr_omarchy_notify("共产 update available", body);
     }
     return now + 6ULL * 3600ULL * 1000ULL;
 }
@@ -621,7 +621,7 @@ int tr_host_start(tr_host_t *host) {
 
     char note[384];
     snprintf(note, sizeof(note), "Listening at %s", host->url);
-    tr_omarchy_notify("TailRemote ready", note);
+    tr_omarchy_notify("共产 ready", note);
     return 0;
 }
 

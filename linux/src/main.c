@@ -1,3 +1,4 @@
+#include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_capture.h"
 #include "tr_encoder.h"
@@ -62,11 +63,11 @@ static void resolve_default_web_dir(char *out, size_t cap) {
 
 static void print_help(void) {
     printf(
-        "TailRemote %s (Linux native host)\n\n"
+        "共产 %s (Linux native host)\n\n"
         "Usage:\n"
         "  tailremote                  Open the native Wayland Hub UI (or 'up' when headless)\n"
         "  tailremote panel [options]  Open the native Wayland / Omarchy Hub UI\n"
-        "  tailremote up [options]     Start the TailRemote host server\n"
+        "  tailremote up [options]     Start the 共产 host server\n"
         "  tailremote status           Show Tailscale, display, encoder, and Omarchy status\n"
         "  tailremote --version, -v    Print version\n"
         "  tailremote --help, -h       Show this help\n\n"
@@ -276,6 +277,15 @@ static void print_local_diagnostics(void) {
     }
 
     const char *pw_state = probe_pipewire_state();
+    if (tr_gnome_active()) {
+        tr_display_t d[16];
+        int n = tr_capture_list_displays(d, 16);
+        printf("GNOME:      Mutter monitors=%d, pipewire=%s\n", n, pw_state);
+        for (int i = 0; i < n; i++)
+            printf("            %s %dx%d%s\n", d[i].id, d[i].width, d[i].height,
+                   d[i].primary ? " primary" : "");
+        return;
+    }
 #ifdef TAILREMOTE_HAS_X11
     if (tr_x11_active()) {
         tr_display_t outputs[16];
@@ -356,6 +366,7 @@ static const char *detect_platform_tag(const tr_jv_t *status_root) {
 #ifdef TAILREMOTE_HAS_X11
     if (tr_x11_active()) return "linux/x11";
 #endif
+    if (tr_gnome_active()) return "linux/gnome-wayland";
     if (status_root != NULL) {
         if (tr_jv_is_obj(tr_jv_get(status_root, "omarchy"))) {
             return "linux/omarchy";
@@ -384,7 +395,7 @@ static int cmd_status(int argc, char **argv) {
     status_query_err_t qerr = STATUS_Q_OK;
     tr_jv_t *root = query_local_status(port, &qerr);
 
-    printf("TailRemote %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(root));
+    printf("共产 %s (%s)\n", TAILREMOTE_VERSION, detect_platform_tag(root));
 
     if (!root) {
         if (qerr == STATUS_Q_NOT_RUNNING) {
@@ -603,7 +614,7 @@ static int cmd_up(int argc, char **argv) {
 
     tr_host_t *host = tr_host_create(&cfg);
     if (!host) {
-        fprintf(stderr, "Failed to initialize TailRemote host\n");
+        fprintf(stderr, "Failed to initialize 共产 host\n");
         return 1;
     }
     if (tr_host_start(host) != 0) {
@@ -612,7 +623,7 @@ static int cmd_up(int argc, char **argv) {
         return 1;
     }
 
-    printf("TailRemote %s running\n", TAILREMOTE_VERSION);
+    printf("共产 %s running\n", TAILREMOTE_VERSION);
     printf("  Local HTTP: http://%s:%u\n",
            cfg.direct_mode ? "0.0.0.0" : "127.0.0.1",
            (unsigned)tr_host_http_port(host));
@@ -628,7 +639,7 @@ static int cmd_up(int argc, char **argv) {
         nanosleep(&ts, NULL);
     }
 
-    printf("\nShutting down TailRemote...\n");
+    printf("\nShutting down 共产...\n");
     tr_host_destroy(host);
     return 0;
 }
@@ -710,7 +721,7 @@ static int cmd_panel(int argc, char **argv) {
 int main(int argc, char **argv) {
     if (argc < 2) {
         const char *wl = getenv("WAYLAND_DISPLAY");
-        if (wl && wl[0] != '\0') {
+        if (!tr_gnome_active() && wl && wl[0] != '\0') {
             return cmd_panel(0, NULL);
         }
         return cmd_up(0, NULL);

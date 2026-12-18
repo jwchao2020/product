@@ -1,3 +1,4 @@
+#include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_host_internal.h"
 #include "tr_settings.h"
@@ -52,11 +53,12 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_str(&jb, "language", "en");
     tr_jb_kv_str(&jb, "url", host->url);
     tr_jb_kv_bool(&jb, "screenRecording", disp_count > 0);
+    bool gnome = tr_gnome_active();
     bool x11 = false;
 #ifdef TAILREMOTE_HAS_X11
     x11 = tr_x11_active();
 #endif
-    tr_jb_kv_bool(&jb, "accessibility", !x11 || host->input != NULL);
+    tr_jb_kv_bool(&jb, "accessibility", (!x11 && !gnome) || host->input != NULL);
 
     tr_jb_kv_arr_begin(&jb, "codecs");
     if (hevc) tr_jb_str(&jb, "H265");
@@ -80,9 +82,9 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_str(&jb, "networkError", host->ts.error);
     tr_jb_kv_bool(&jb, "launchAtLogin", false);
     tr_jb_kv_bool(&jb, "remoteUnlock", false);
-    tr_jb_kv_bool(&jb, "displayModes", !x11);
-    tr_jb_kv_bool(&jb, "virtualDisplays", !x11);
-    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", !x11);
+    tr_jb_kv_bool(&jb, "displayModes", !x11 && !gnome);
+    tr_jb_kv_bool(&jb, "virtualDisplays", !x11 && !gnome);
+    tr_jb_kv_bool(&jb, "virtualDisplayDriverInstalled", !x11 && !gnome);
 
     tr_jb_kv_arr_begin(&jb, "sessions");
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
@@ -103,7 +105,7 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_int(&jb, "fps", s->fps);
         tr_jb_kv_uint(&jb, "framesEncoded", atomic_load(&s->frames_encoded));
         if (s->backend[0]) tr_jb_kv_str(&jb, "encoder", s->backend);
-        tr_jb_kv_str(&jb, "capture", atomic_load(&s->capture_dmabuf) ? "dmabuf" : (x11 ? "x11" : "shm"));
+        tr_jb_kv_str(&jb, "capture", atomic_load(&s->capture_dmabuf) ? "dmabuf" : (x11 ? "x11" : gnome ? "pipewire" : "shm"));
         if (!s->direct) {
             char npath[96] = {0};
             if (tr_tailscale_peer_network_path(&host->ts, s->owner, npath, sizeof(npath))) {

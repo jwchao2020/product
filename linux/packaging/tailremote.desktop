@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=TailRemote
+Name=共产
 Comment=Zero-client remote desktop over Tailscale
 Exec=/usr/bin/tailremote panel
 Icon=tailremote

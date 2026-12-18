@@ -67,6 +67,10 @@ typedef struct {
 } dmabuf_buf_t;
 
 struct tr_capture {
+#ifdef TAILREMOTE_HAS_GNOME
+    struct tr_input *gnome_input;
+    atomic_bool *connected;
+#endif
     char         display_id[64];
     int          target_fps;
     tr_frame_cb  on_frame;

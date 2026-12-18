@@ -46,6 +46,10 @@ static void init_pipewire_once(void) {
     pw_init(NULL, NULL);
 }
 
+void tr_pipewire_init(void) {
+    pthread_once(&g_pw_init_once, init_pipewire_once);
+}
+
 static int64_t monotonic_us(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
@@ -160,7 +164,7 @@ int tr_audio_start(tr_audio_t *audio) {
     }
 
 #ifdef TAILREMOTE_HAS_PIPEWIRE
-    pthread_once(&g_pw_init_once, init_pipewire_once);
+    tr_pipewire_init();
 
     audio->accum_frames = 0;
     audio->next_pts_us = 0;

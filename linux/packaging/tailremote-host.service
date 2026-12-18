@@ -1,5 +1,5 @@
 [Unit]
-Description=TailRemote Native Linux/Omarchy Host
+Description=共产 Native Linux/Omarchy Host
 Documentation=https://github.com/LewisOrton/tailremote
 After=graphical-session.target pipewire.service wireplumber.service
 PartOf=graphical-session.target

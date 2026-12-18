@@ -1,3 +1,4 @@
+#include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_input_wayland_internal.h"
 /* Linux evdev mouse button codes (<linux/input-event-codes.h>) */
@@ -401,6 +402,12 @@ tr_input_t *tr_input_create_for_display(const char *display_id) {
         return NULL;
     }
 
+#ifdef TAILREMOTE_HAS_GNOME
+    if (tr_gnome_active()) {
+        in->gnome = true;
+        return in;
+    }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (tr_x11_active()) {
         if (tr_x11_input_open(in)) return in;
@@ -462,6 +469,9 @@ tr_input_t *tr_input_create(void) {
 }
 
 void tr_input_set_output(tr_input_t *in, const char *display_id) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) { return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in && in->x11) { tr_x11_output(in, display_id); return; }
 #endif
@@ -484,6 +494,14 @@ void tr_input_set_output(tr_input_t *in, const char *display_id) {
 }
 
 void tr_input_destroy(tr_input_t *in) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) {
+        tr_gnome_release(in);
+        pthread_mutex_destroy(&in->lock);
+        free(in);
+        return;
+    }
+#endif
     if (!in) {
         return;
     }
@@ -566,6 +584,9 @@ void tr_input_destroy(tr_input_t *in) {
 }
 
 void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) { tr_gnome_move(in, norm_x, norm_y); return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in && in->x11) { tr_x11_move(in, norm_x, norm_y); return; }
 #endif
@@ -601,6 +622,12 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
         return;
     }
 
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in->gnome) {
+        tr_gnome_button(in, button_index, dom_button_to_evdev(button_index), down);
+        return;
+    }
+#endif
     const uint32_t code = dom_button_to_evdev(button_index);
     if (code == 0) {
         return;
@@ -627,6 +654,9 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
 }
 
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) { tr_gnome_wheel(in, dx, dy); return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in && in->x11) { tr_x11_wheel(in, dx, dy); return; }
 #endif
@@ -667,6 +697,9 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
 }
 
 void tr_input_release_all(tr_input_t *in) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) { tr_gnome_release(in); return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in && in->x11) { tr_x11_release(in); return; }
 #endif
@@ -721,6 +754,9 @@ void tr_input_release_all(tr_input_t *in) {
 }
 
 void tr_input_set_idle_inhibit(tr_input_t *in, bool active) {
+#ifdef TAILREMOTE_HAS_GNOME
+    if (in && in->gnome) { return; }
+#endif
 #ifdef TAILREMOTE_HAS_X11
     if (in && in->x11) { return; }
 #endif

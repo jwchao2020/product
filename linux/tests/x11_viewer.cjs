@@ -32,6 +32,7 @@ async function run() {
           return rgb[channel] > 175 && rgb[1-channel] < 90;
         }, channel, {timeout: 7000});
         await color(0);
+        assert((await page.title()).includes('共产'));
         await page.waitForFunction(() => document.querySelector('#connection').hidden);
         await delay(400);
         await page.mouse.click(640,400);

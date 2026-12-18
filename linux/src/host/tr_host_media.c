@@ -1,3 +1,4 @@
+#include "tr_gnome.h"
 #include "tr_host_internal.h"
 #include "transfer_pacer.h"
 
@@ -318,6 +319,9 @@ tailrtc_t *tr_host_create_rtc(tr_session_t *s) {
 
 tr_capture_t *tr_host_create_capture(tr_session_t *s) {
     tr_capture_t *new_cap = tr_capture_create(s->display_id, s->fps, on_capture_frame, s);
+#ifdef TAILREMOTE_HAS_GNOME
+    if (new_cap && tr_gnome_active()) tr_gnome_bind(new_cap, s->input, &s->connected);
+#endif
     if (new_cap) tr_capture_set_show_cursor(new_cap, s->show_cursor);
     return new_cap;
 }

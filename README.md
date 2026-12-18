@@ -1,4 +1,14 @@
-> **Ubuntu 22.04 GNOME/X11 fork** · [Build, run and test the X11 host](linux/X11.md). The upstream platform list below describes the original release.
+# 共产 · 远程桌面
+
+[下载发布版](https://github.com/spinor001/tailremote/releases/latest) · [Ubuntu GNOME Wayland 和 X11](linux/GNOME.md) · [Windows x64](windows/README.md)
+
+这是基于 [TailRemote](https://github.com/LewisOrton/tailremote) 的社区分叉。应用显示名为「共产」，命令、程序文件名和设置标识保留兼容性。Windows 安装包未签名，请核对本仓库发布页的 SHA256SUMS。请使用本仓库发布页进行升级。
+
+同一可信局域网可以使用直连模式。跨网络使用时，主机和手机加入同一 Tailscale 私有网络后，使用主机给出的 HTTPS 链接。请勿将局域网直连端口映射到公网。
+
+---
+
+以下为上游原版文档和历史测试结果。上游下载链接指向原版。
 
 <div align="center">
 
@@ -6,7 +16,7 @@
 
 <img src="docs/assets/logo.png" width="88" height="88" alt="TailRemote" />
 
-# TailRemote
+## TailRemote
 
 **The fastest remote desktop. 0.5 MB native host (macOS · Windows · Omarchy) over Tailscale & LAN.**
 
