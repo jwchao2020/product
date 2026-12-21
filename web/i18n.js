@@ -1,4 +1,4 @@
-export const I18N_VERSION = '71447acfe6fd';
+export const I18N_VERSION = 'dab727999c55';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -100,6 +100,7 @@ const EN_DICT = {
   "panel.streamMode": "Mode",
   "panel.auto": "Maxxing",
   "panel.dataSaver": "Data Saver",
+  "panel.autoQualityDesc": "Automatic adjusts resolution and frame rate to your connection. Data Saver limits the stream to 3 Mbps and 30 fps.",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",
@@ -135,6 +136,10 @@ const EN_DICT = {
   "mode.hostResolution": "Host resolution",
   "transfer.uploadFailed": "Upload failed.",
   "transfer.networkError": "Network error during upload.",
+  "transfer.pullClipboard": "Get remote clipboard",
+  "transfer.copiedLocally": "Copied to local clipboard",
+  "transfer.noRemoteText": "No text on the remote clipboard",
+  "transfer.copySelected": "Copy the selected text",
   "transfer.copiedOn": "Copied on {name}",
   "transfer.copy": "Copy",
   "transfer.pasteTo": "Paste to {name}",

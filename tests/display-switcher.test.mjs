@@ -4,6 +4,7 @@ import {
   MAX_INLINE_DISPLAYS,
   formatDisplayTooltip,
   installDisplaySwitcher,
+  resolveDisplay,
   shouldShowInlineSwitcher,
 } from '../web/display-switcher.js';
 
@@ -80,6 +81,19 @@ function makeDisplay(index, extra = {}) {
     isVirtual: Boolean(extra.isVirtual),
   };
 }
+
+test('same-output waits for a missing ID even when another monitor becomes primary', () => {
+  const original = makeDisplay(1);
+  const other = { ...makeDisplay(2), primary: true };
+  const host = { displayReconnect: 'same-output', displays: [other] };
+  assert.equal(resolveDisplay(host, original.id), undefined);
+  assert.equal(resolveDisplay(host, ''), other);
+  assert.equal(resolveDisplay({ displays: [other] }, original.id), other);
+  host.displays = [];
+  assert.equal(resolveDisplay(host, original.id), undefined);
+  host.displays = [other, original];
+  assert.equal(resolveDisplay(host, original.id), original);
+});
 
 test('shouldShowInlineSwitcher enforces 2..4 range and phoneViewer exclusion', () => {
   assert.equal(MAX_INLINE_DISPLAYS, 4);

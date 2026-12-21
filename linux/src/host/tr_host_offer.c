@@ -291,7 +291,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     if (!disp_found) {
         release_pending_offer(host, offer_id);
         tr_json_free(body);
-        tailhttp_send_error(conn, 404, "Display unavailable", NULL, false);
+        tailhttp_send_error(conn, 404, "Display unavailable", "display-unavailable", false);
         return;
     }
 
@@ -336,6 +336,8 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
     snprintf(s->host_ip, sizeof(s->host_ip), "%s", host_ips[0]);
     s->direct = is_direct_req;
     s->fps = fps;
+    s->quality.disabled = !host->auto_quality;
+    tr_quality_limit(&s->quality, max_bps);
     s->max_bitrate_bps = max_bps;
     s->target_bitrate_bps = max_bps > 12000000u ? 12000000u : max_bps;
     s->show_cursor = show_cursor;
@@ -398,7 +400,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
         if (new_cap) tr_capture_destroy(new_cap);
         pthread_mutex_lock(&host->mu);
         snprintf(host->last_session_error, sizeof(host->last_session_error),
-                 "Wayland capture failed to start");
+                 "Screen capture failed to start");
         pthread_mutex_unlock(&host->mu);
         tr_host_teardown_session_resources(s);
         release_pending_offer(host, offer_id);

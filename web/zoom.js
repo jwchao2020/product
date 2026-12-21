@@ -167,33 +167,25 @@ export function createZoom(stage, video) {
     if (next === prev && (next === 0 || margin === prevMargin) && anchorClientY == null) return;
     keyboardInset = next;
     keyboardMargin = next > 0 ? margin : 0;
-    if (!frame || !viewport) return;
-
-    const curY = frame.top - viewport.top;
-    let targetTop = frame.top;
-    let baseY = curY - autoKbShiftY;
-    if (next === 0) {
-      if (prev > 0 && autoKbShiftY !== 0 && !kbUserPanned) {
-        targetTop = frame.top - autoKbShiftY;
-      }
+    // Focus can change while the stage is hidden or the video has no frame.
+    const shiftToUndo = next === 0 && !kbUserPanned ? autoKbShiftY : 0;
+    if (next === 0 || prev === 0) {
       autoKbShiftY = 0;
       kbAnchorNormY = null;
       kbUserPanned = false;
-    } else {
-      if (prev === 0) {
-        autoKbShiftY = 0;
-        kbAnchorNormY = null;
-        kbUserPanned = false;
-        baseY = curY;
-      }
-      if (!kbUserPanned && Number.isFinite(anchorClientY)) {
-        const baseTop = frame.top - autoKbShiftY;
-        const baseAnchorY = anchorClientY - autoKbShiftY;
-        kbAnchorNormY = frame.height > 0 ? (baseAnchorY - baseTop) / frame.height : null;
-        const safeBottom = viewport.top + viewport.height - next - margin;
-        const neededShift = baseAnchorY > safeBottom ? safeBottom - baseAnchorY : 0;
-        targetTop = baseTop + neededShift;
-      }
+    }
+    if (!frame || !viewport) return;
+
+    const curY = frame.top - viewport.top;
+    const baseY = curY - autoKbShiftY;
+    let targetTop = frame.top - shiftToUndo;
+    if (next > 0 && !kbUserPanned && Number.isFinite(anchorClientY)) {
+      const baseTop = frame.top - autoKbShiftY;
+      const baseAnchorY = anchorClientY - autoKbShiftY;
+      kbAnchorNormY = frame.height > 0 ? (baseAnchorY - baseTop) / frame.height : null;
+      const safeBottom = viewport.top + viewport.height - next - margin;
+      const neededShift = baseAnchorY > safeBottom ? safeBottom - baseAnchorY : 0;
+      targetTop = baseTop + neededShift;
     }
     const nextY = offsetY(targetTop - viewport.top, viewport.height, frame.height);
     if (Math.abs(nextY - curY) > 0.5) {

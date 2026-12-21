@@ -519,11 +519,12 @@ export function installPanels({
   $('qualityButton').onclick = () => {
     if (!openPanel(t('toolbar.stream'), $('qualityButton'))) return;
     const prefs = getPrefs();
+    const adaptive = getHost()?.autoQuality === true;
     const modeRow = segmentedField(
       content,
       t('panel.streamMode'),
       [
-        ['auto', t('panel.auto')],
+        ['auto', t(adaptive ? 'panel.automatic' : 'panel.auto')],
         ['saver', t('panel.dataSaver')],
       ],
       prefs.dataSaver ? 'saver' : 'auto',
@@ -534,7 +535,7 @@ export function installPanels({
       if (modeButtons[0]) modeButtons[0].setAttribute('aria-pressed', String(!isSaver));
       if (modeButtons[1]) modeButtons[1].setAttribute('aria-pressed', String(Boolean(isSaver)));
     };
-    content.append(el('p', t('panel.streamModeDesc'), 'sub'));
+    content.append(el('p', t(adaptive ? 'panel.autoQualityDesc' : 'panel.streamModeDesc'), 'sub'));
     segmentedField(
       content,
       t('panel.statsHud'),
@@ -685,6 +686,7 @@ export function installPanels({
         record[implementation],
         record[efficient] === true && 'HW',
         record.frameWidth && record.frameHeight && record.frameWidth + ' × ' + record.frameHeight,
+        record.autoQuality && Number.isFinite(record.captureFps) && '≤ ' + record.captureFps + ' fps',
         Number.isFinite(record.framesPerSecond) && Math.round(record.framesPerSecond) + ' fps',
         count > 0 && seconds >= 0 && `${((seconds * 1000) / count).toFixed(1)} ms/f`,
       );

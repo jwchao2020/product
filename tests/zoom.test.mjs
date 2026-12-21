@@ -376,6 +376,37 @@ test('keyboardInset preserves baseline across temporary 0x0 stage while zoomed',
   assert.ok(Math.abs(h.view.frame.top - beforeKbTop) < 1e-6);
 });
 
+test('reopening the keyboard while video is empty drops the previous anchor', () => {
+  const h = createHarness({ stageRect: { left: 0, top: 0, width: 390, height: 844 }, videoWidth: 1080, videoHeight: 1920 });
+  const initialTop = h.view.frame.top;
+  h.view.setKeyboardInset(340, 620);
+  assert.ok(h.view.frame.top < initialTop);
+
+  h.setVideoSize(0, 0, 'emptied');
+  h.view.setKeyboardInset(0);
+  h.view.setKeyboardInset(340, null, 36);
+  h.setVideoSize(1080, 1920);
+  assert.equal(h.view.frame.top, initialTop);
+});
+
+test('reopening the keyboard during a zero-size viewport restores automatic input reveal after a manual pan', () => {
+  const rect = { left: 0, top: 0, width: 390, height: 844 };
+  const h = createHarness({ stageRect: rect, videoWidth: 1080, videoHeight: 1920 });
+  const initialTop = h.view.frame.top;
+  h.view.setKeyboardInset(340, 620);
+  h.view.panBy(0, 40);
+
+  h.setStageRect({ ...rect, width: 0, height: 0 });
+  h.view.setKeyboardInset(0);
+  h.view.setKeyboardInset(340, null, 36);
+  h.setStageRect(rect);
+  h.view.setKeyboardInset(340, 620, 36);
+  // 620 - (844 - 340 - 36) = 152 px needed to reveal the new input.
+  assert.ok(Math.abs(h.view.frame.top - (initialTop - 152)) < 1e-6);
+  h.view.setKeyboardInset(0);
+  assert.ok(Math.abs(h.view.frame.top - initialTop) < 1e-6);
+});
+
 test('keyboardInset allows full one-row margin clearance for bottom anchor on full-height portrait video', () => {
   const h = createHarness({ stageRect: { left: 0, top: 0, width: 390, height: 845 }, videoWidth: 390, videoHeight: 845 });
   assert.equal(h.view.frame.top, 0);

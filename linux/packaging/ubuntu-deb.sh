@@ -5,6 +5,15 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 build=$(realpath "${1:-linux/build}")
 version=2.1.0+ubuntu.1
+artifact=Gongchan-2.1.0-ubuntu22.04-amd64.deb
+case "${2:-}" in
+    --local)
+        version+=.local.3
+        artifact=Gongchan-2.1.0-local.3-ubuntu22.04-amd64.deb
+        ;;
+    "") ;;
+    *) echo "Usage: $0 [build-directory] [--local]" >&2; exit 2 ;;
+esac
 for lib in GIO PIPEWIRE XDESK; do
     grep -q "^${lib}_FOUND:INTERNAL=1" "$build/CMakeCache.txt"
 done
@@ -20,7 +29,12 @@ p="$tmp/pkg"
 mkdir -p "$p/DEBIAN" "$p/usr/share/tailremote" "$tmp/debian"
 install -Dm755 "$build/tailremote" "$p/usr/bin/tailremote"
 strip --strip-unneeded "$p/usr/bin/tailremote"
-git archive HEAD web | tar -xC "$p/usr/share/tailremote"
+if [[ ${2:-} == --local ]]; then
+    # Include edits to tracked assets without picking up untracked local files.
+    git ls-files -z -- web | tar -cf - --null -T - | tar -xC "$p/usr/share/tailremote"
+else
+    git archive HEAD web | tar -xC "$p/usr/share/tailremote"
+fi
 install -Dm644 web/icon.svg "$p/usr/share/icons/hicolor/scalable/apps/tailremote.svg"
 entry="$p/usr/share/applications/tailremote-x11.desktop"
 install -Dm644 linux/packaging/tailremote-x11.desktop "$entry"
@@ -44,7 +58,7 @@ Priority: optional
 Maintainer: spinor001 <42192235+spinor001@users.noreply.github.com>
 Homepage: https://github.com/spinor001/gongchan
 Installed-Size: $(du -sk pkg/usr | cut -f1)
-Depends: ${deps#shlibs:Depends=}
+Depends: ${deps#shlibs:Depends=}, xclip
 Recommends: libva2, libva-drm2, pipewire
 Conflicts: tailremote
 Description: 共产 remote desktop for Ubuntu GNOME Wayland and Xorg
@@ -53,4 +67,4 @@ Description: 共产 remote desktop for Ubuntu GNOME Wayland and Xorg
  Start sharing manually from the applications menu.
 CONTROL
 (cd pkg; find usr -type f -print0 | sort -z | xargs -0 md5sum >DEBIAN/md5sums)
-dpkg-deb --root-owner-group -Zxz --build pkg "$root/dist/Gongchan-2.1.0-ubuntu22.04-amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build pkg "$root/dist/$artifact"

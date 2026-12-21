@@ -35,6 +35,7 @@ typedef struct {
     bool is_dmabuf;
     bool is_settle;         /* true for post-stop static refinement frames */
     bool y_invert;
+    bool force_keyframe;    /* Output resumed or moved since the previous frame. */
 } tr_frame_t;
 
 typedef void (*tr_frame_cb)(const tr_frame_t *frame, void *userdata);

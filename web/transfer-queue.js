@@ -1,4 +1,3 @@
-import { api } from './api.js';
 import { localizeError, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -85,9 +84,7 @@ export async function uploadPastedFiles(files) {
     });
     uploadedPaths.push(res?.path || `${transferId}/${res?.name || file.name}`);
   }
-  if (uploadedPaths.length > 0) {
-    await api('/api/clipboard', 'POST', { files: uploadedPaths });
-  }
+  return uploadedPaths;
 }
 
 export function createTransferQueue(showTransferToast, commitDroppedFiles) {
@@ -323,7 +320,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       job.status = 'committing';
       if (job.showInQueue) scheduleRenderQueue();
       try {
-        job.pasted = await commitDroppedFiles(Array.from(job.clipboardPaths), job.autoPaste);
+        job.pasted = await commitDroppedFiles(Array.from(job.clipboardPaths), job.autoPaste, job.dropSessionKey);
       } catch (err) {
         job.failedFiles++;
         job.errorMessage = err.message;
@@ -436,7 +433,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     }
   }
 
-  function enqueueDropJob(items, topLevelNames, destination, { destPath = '', targetLabel = '', autoPaste = null } = {}) {
+  function enqueueDropJob(items, topLevelNames, destination, { destPath = '', targetLabel = '', autoPaste = null, dropSessionKey = null } = {}) {
     const totalBytes = items.reduce((sum, it) => sum + it.size, 0);
     const now = performance.now();
     const isLargeOrMany = totalBytes >= TINY_JOB_MAX_BYTES || items.length >= TINY_JOB_MAX_FILES;
@@ -448,6 +445,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       destPath,
       targetLabel,
       autoPaste,
+      dropSessionKey,
       pasted: false,
       items,
       topLevelNames,

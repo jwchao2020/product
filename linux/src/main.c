@@ -290,8 +290,8 @@ static void print_local_diagnostics(void) {
     if (tr_x11_active()) {
         tr_display_t outputs[16];
         int n = tr_x11_displays(outputs, 16);
-        printf("X11:        %d monitors, pipewire=%s, clipboard=unsupported\n",
-               n < 0 ? 0 : n, pw_state);
+        printf("X11:        %d monitors, pipewire=%s, clipboard=%s\n",
+               n < 0 ? 0 : n, pw_state, has_executable_in_path("xclip") ? "xclip" : "missing xclip");
         for (int i = 0; i < n; i++)
             printf("            %s %dx%d%+d%+d%s\n", outputs[i].id, outputs[i].width,
                    outputs[i].height, outputs[i].x, outputs[i].y,

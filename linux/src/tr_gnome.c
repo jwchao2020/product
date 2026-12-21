@@ -290,20 +290,12 @@ static bool connect_video(session_t *s, struct pw_loop *loop) {
         PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, &format, 1) >= 0;
 }
 
-void tr_gnome_bind(tr_capture_t *cap, tr_input_t *in, atomic_bool *connected) {
-    cap->gnome_input = in;
-    cap->connected = connected;
-}
-
 static void release_locked(tr_input_t *in);
 
 void *tr_gnome_capture(void *arg) {
     tr_capture_t *cap = arg;
-    tr_input_t *in = cap->gnome_input;
-    while (!atomic_load(cap->connected)) {
-        if (atomic_load(&cap->stop_req)) return NULL;
-        g_usleep(10000);
-    }
+    tr_input_t *in = cap->session_input;
+    if (!tr_capture_wait_connected(cap)) return NULL;
     tr_pipewire_init();
     session_t s = {.node=PW_ID_ANY};
     g_autoptr(GMainContext) ctx = g_main_context_new();
@@ -332,7 +324,7 @@ void *tr_gnome_capture(void *arg) {
             in->remote = &s;
             pthread_mutex_unlock(&in->lock);
         }
-        if (now-last < 1000000 / cap->target_fps) continue;
+        if (now-last < 1000000 / atomic_load(&cap->target_fps)) continue;
         if (!s.dirty && now-last < 250000 && !atomic_load(&cap->settle_req)) continue;
         atomic_store(&cap->settle_req, false);
         s.frame.pts_us = last = now;

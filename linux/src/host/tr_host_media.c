@@ -1,5 +1,6 @@
-#include "tr_gnome.h"
+#include "capture/tr_capture_session.h"
 #include "tr_host_internal.h"
+#include "tr_x11.h"
 #include "transfer_pacer.h"
 
 #include <stdio.h>
@@ -20,6 +21,15 @@ static float read_le_f32(const uint8_t *p) {
     float f = 0.0f;
     memcpy(&f, &u, sizeof(f));
     return f;
+}
+
+static tr_input_t *session_input(tr_session_t *s) {
+    if (s->input) return s->input;
+#ifdef TAILREMOTE_HAS_X11
+    /* Global input has no validated capture rectangle for this session. */
+    if (tr_x11_active()) return NULL;
+#endif
+    return s->host ? s->host->input : NULL;
 }
 
 static void on_encoded_packet(const tr_encoded_pkt_t *pkt, void *userdata) {
@@ -51,12 +61,15 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     if (!atomic_load(&s->connected) || atomic_load(&s->tearing_down)) return;
 
     pthread_mutex_lock(&s->media_mu);
-    int cur_fps = s->fps > 0 ? s->fps : 60;
+    if (frame->force_keyframe) s->quality.direction = 0;
+    bool changed = tr_quality_update(&s->quality, s->target_bitrate_bps, tr_host_now_ms());
+    int cur_fps = tr_quality_fps(&s->quality, s->fps);
+    if (changed && s->cap) tr_capture_set_fps(s->cap, cur_fps);
     uint32_t enc_w = frame->width;
     uint32_t enc_h = frame->height;
-    tr_capture_fit_size(frame->width, frame->height, cur_fps,
-                        &s->capture_limits, s->max_capture_width, s->max_capture_height,
-                        &enc_w, &enc_h);
+    tr_quality_fit(&s->quality, frame->width, frame->height, cur_fps,
+                   &s->capture_limits, s->max_capture_width, s->max_capture_height,
+                   &enc_w, &enc_h);
 
     if (!s->enc || s->frame_width != enc_w || s->frame_height != enc_h || s->enc_fps != cur_fps) {
         if (s->enc) {
@@ -88,6 +101,7 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
     }
 
     bool idr = atomic_exchange(&s->force_idr, false);
+    idr |= frame->force_keyframe;
     if (tr_encoder_encode(s->enc, frame, idr) != 0) {
         if (frame->is_dmabuf && s->cap) {
             atomic_store(&s->capture_dmabuf, false);
@@ -96,8 +110,11 @@ static void on_capture_frame(const tr_frame_t *frame, void *userdata) {
             snprintf(s->last_error, sizeof(s->last_error), "Frame encode error");
         }
     } else {
+        s->last_error[0] = '\0';
         atomic_store(&s->capture_dmabuf, frame->is_dmabuf);
     }
+    /* TailRTC can request a keyframe synchronously during packet delivery. */
+    if (s->cap && atomic_load(&s->force_idr)) tr_capture_request_settle(s->cap);
     pthread_mutex_unlock(&s->media_mu);
 }
 
@@ -142,9 +159,11 @@ static void on_rtc_disconnected(void *userdata) {
     if (atomic_exchange(&s->pacer_active, false)) {
         tailhttp_pacer_session_ended();
     }
+    s->quality.direction = 0;
+    s->quality.has_feedback = false;
     pthread_mutex_unlock(&s->media_mu);
     if (atomic_load(&s->tearing_down)) return;
-    tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
+    tr_input_t *in = session_input(s);
     if (in) {
         tr_input_release_all(in);
     }
@@ -155,14 +174,20 @@ static void on_rtc_disconnected(void *userdata) {
 
 static void on_rtc_request_keyframe(void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
-    if (!s) return;
+    if (!s || atomic_load(&s->tearing_down)) return;
     atomic_store(&s->force_idr, true);
+    /* Never block a sender re-entering this callback with media_mu held. */
+    if (pthread_mutex_trylock(&s->media_mu) == 0) {
+        if (s->cap) tr_capture_request_settle(s->cap);
+        pthread_mutex_unlock(&s->media_mu);
+    }
 }
 
 static void on_rtc_target_bitrate(void *userdata, uint32_t bitrate_bps) {
     tr_session_t *s = (tr_session_t *)userdata;
-    if (!s) return;
+    if (!s || !bitrate_bps) return;
     pthread_mutex_lock(&s->media_mu);
+    s->quality.has_feedback = true;
     uint32_t cap = s->max_bitrate_bps > 0 ? s->max_bitrate_bps : bitrate_bps;
     uint32_t clamped = bitrate_bps < 300000u ? 300000u : bitrate_bps;
     if (cap > 0 && clamped > cap) {
@@ -195,7 +220,7 @@ static void handle_json_input(tr_session_t *s, const char *data, size_t len) {
         tr_json_free(root);
         return;
     }
-    tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
+    tr_input_t *in = session_input(s);
     const char *type = tr_jv_str(tr_jv_get(root, "type"), "");
     if (strcmp(type, "pointer") == 0 && in) {
         const char *action = tr_jv_str(tr_jv_get(root, "action"), "");
@@ -231,7 +256,7 @@ static void on_rtc_datachannel_message(void *userdata, const uint8_t *data, size
 
     /* Binary input frames from web/input-sender.js (opcodes 0x01..0x06) */
     uint8_t op = data[0];
-    tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
+    tr_input_t *in = session_input(s);
 
     if (op == 0x01 && len == 10 && in) {
         /* BIN_MOUSE_MOVE: [0]=1, [1]=mods, [2..3]=u16 x, [4..5]=u16 y, [6..9]=u32 seq */
@@ -318,11 +343,12 @@ tailrtc_t *tr_host_create_rtc(tr_session_t *s) {
 }
 
 tr_capture_t *tr_host_create_capture(tr_session_t *s) {
-    tr_capture_t *new_cap = tr_capture_create(s->display_id, s->fps, on_capture_frame, s);
-#ifdef TAILREMOTE_HAS_GNOME
-    if (new_cap && tr_gnome_active()) tr_gnome_bind(new_cap, s->input, &s->connected);
-#endif
-    if (new_cap) tr_capture_set_show_cursor(new_cap, s->show_cursor);
+    int fps = tr_quality_fps(&s->quality, s->fps);
+    tr_capture_t *new_cap = tr_capture_create(s->display_id, fps, on_capture_frame, s);
+    if (new_cap) {
+        tr_capture_bind_session(new_cap, s->input, &s->connected);
+        tr_capture_set_show_cursor(new_cap, s->show_cursor);
+    }
     return new_cap;
 }
 

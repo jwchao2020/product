@@ -161,7 +161,7 @@ export function createFakeClock() {
   return { advance, restore };
 }
 
-export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard = 'default', execCommand = null } = {}) {
+export function createClipboardHarness({ session = { id: 'sess-A' }, host = {}, clipboard = 'default', execCommand = null } = {}) {
   const windowListeners = new Map();
   const docListeners = new Map();
   const stageListeners = new Map();
@@ -180,6 +180,7 @@ export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard =
   const makeEl = (id) => makeElement(id, { onFocus: setActive, onRemove: handleRemove });
 
   const els = new Map([
+    ['pullClipboard', makeEl('pullClipboard')],
     ['transferToast', makeEl('transferToast')],
     ['transferToastText', makeEl('transferToastText')],
     ['transferToastAction', makeEl('transferToastAction')],
@@ -325,6 +326,7 @@ export function createClipboardHarness({ session = { id: 'sess-A' }, clipboard =
     stage,
     zoom: { frame: { left: 0, top: 0, width: 1280, height: 720 } },
     getCurrent: () => currentSession,
+    getHost: () => host,
     getDisplay: () => ({ id: 'display-1' }),
     getHostName: () => 'TestHost',
     restoreStageFocus: (expectedEl) => {

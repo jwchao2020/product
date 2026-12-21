@@ -67,12 +67,10 @@ typedef struct {
 } dmabuf_buf_t;
 
 struct tr_capture {
-#ifdef TAILREMOTE_HAS_GNOME
-    struct tr_input *gnome_input;
+    struct tr_input *session_input;
     atomic_bool *connected;
-#endif
     char         display_id[64];
-    int          target_fps;
+    atomic_int   target_fps;
     tr_frame_cb  on_frame;
     void        *userdata;
 
@@ -151,6 +149,8 @@ static inline bool is_headless_display_id(const char *display_id) {
     return display_id && strcmp(display_id, "TAILREMOTE") == 0;
 }
 
+bool tr_capture_wait_connected(tr_capture_t *cap);
+bool tr_capture_wait(tr_capture_t *cap, int event_fd, int64_t timeout_us);
 void tr_capture_wake_dpms(void);
 void tr_capture_sync_cursor_hide(tr_capture_t *cap);
 void tr_capture_release_cursor_hide(tr_capture_t *cap);

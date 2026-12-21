@@ -98,7 +98,7 @@ async function collectDroppedItems(entries, fallbackFiles) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHost, getHostName, restoreStageFocus }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -261,16 +261,41 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     restoreToastFocus();
   };
 
+  const usesX11Clipboard = () => getHost?.()?.clipboardSync === 'x11';
   const clipboard = installClipboard({
     getCurrent,
+    usesX11Clipboard,
     getHostName,
     showTransferToast,
     hideTransferToast,
     showClipboardSurface,
     restoreStageFocus: restoreToastFocus,
   });
-  const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste) =>
-    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq));
+  const pullButton = $('pullClipboard');
+  let clipboardPC;
+  function refreshClipboardButton() {
+    const pc = usesX11Clipboard() ? getCurrent()?.pc : null;
+    if (clipboardPC !== pc) {
+      clipboardPC?.removeEventListener('connectionstatechange', refreshClipboardButton);
+      clipboardPC = pc;
+      pc?.addEventListener('connectionstatechange', refreshClipboardButton);
+    }
+    if (pullButton) pullButton.hidden = !pc || !clipboard.activeSessionKey();
+  }
+  function resetSession() {
+    clipboardPC?.removeEventListener('connectionstatechange', refreshClipboardButton);
+    clipboardPC = null;
+    if (pullButton) pullButton.hidden = true;
+    clipboard.resetSession();
+  }
+  if (pullButton) {
+    pullButton.onclick = () => {
+      restoreStageFocus?.(pullButton);
+      return clipboard.pullRemoteClipboard();
+    };
+  }
+  const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste, dropSessionKey) =>
+    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, dropSessionKey));
 
   // Non-blocking compact bottom drop dock + dynamic cursor-following target badge
   const dropDock = $('dropDock');
@@ -642,17 +667,20 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
         };
       }
     }
-    enqueueDropJob(items, topLevelNames, destination, jobOpts);
     if (destination === 'clipboard') {
+      if (usesX11Clipboard() && (!dropSessionKey || clipboard.activeSessionKey() !== dropSessionKey)) return;
+      jobOpts.dropSessionKey = dropSessionKey;
       stage.focus({ preventScroll: true });
     }
+    enqueueDropJob(items, topLevelNames, destination, jobOpts);
   });
 
   return {
     showToast: (text, opts) =>
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     hideToast: hideTransferToast,
-    resetSession: clipboard.resetSession,
+    refreshClipboardButton,
+    resetSession,
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,
     noteRemoteClipboardAction: clipboard.noteRemoteClipboardAction,

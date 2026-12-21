@@ -53,12 +53,17 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     tr_jb_kv_str(&jb, "language", "en");
     tr_jb_kv_str(&jb, "url", host->url);
     tr_jb_kv_bool(&jb, "screenRecording", disp_count > 0);
+    tr_jb_kv_bool(&jb, "autoQuality", host->auto_quality);
     bool gnome = tr_gnome_active();
     bool x11 = false;
 #ifdef TAILREMOTE_HAS_X11
     x11 = tr_x11_active();
 #endif
     tr_jb_kv_bool(&jb, "accessibility", (!x11 && !gnome) || host->input != NULL);
+    if (x11) {
+        tr_jb_kv_str(&jb, "clipboardSync", "x11");
+        tr_jb_kv_str(&jb, "displayReconnect", "same-output");
+    }
 
     tr_jb_kv_arr_begin(&jb, "codecs");
     if (hevc) tr_jb_str(&jb, "H265");
@@ -100,11 +105,13 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
         tr_jb_kv_bool(&jb, "direct", s->direct);
         tr_jb_kv_str(&jb, "connectionState", rstats.connected ? "connected" : "connecting");
         tr_jb_kv_str(&jb, "iceState", rstats.ice_connected ? "connected" : "checking");
+        pthread_mutex_lock(&s->media_mu);
         tr_jb_kv_uint(&jb, "width", s->frame_width);
         tr_jb_kv_uint(&jb, "height", s->frame_height);
-        tr_jb_kv_int(&jb, "fps", s->fps);
+        tr_jb_kv_int(&jb, "fps", tr_quality_fps(&s->quality, s->fps));
         tr_jb_kv_uint(&jb, "framesEncoded", atomic_load(&s->frames_encoded));
         if (s->backend[0]) tr_jb_kv_str(&jb, "encoder", s->backend);
+        pthread_mutex_unlock(&s->media_mu);
         tr_jb_kv_str(&jb, "capture", atomic_load(&s->capture_dmabuf) ? "dmabuf" : (x11 ? "x11" : gnome ? "pipewire" : "shm"));
         if (!s->direct) {
             char npath[96] = {0};

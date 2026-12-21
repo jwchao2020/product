@@ -2,6 +2,7 @@
 
 #include "tr_host.h"
 #include "tr_capture_fit.h"
+#include "tr_stream_quality.h"
 #include "tr_update.h"
 #include "tr_audio.h"
 #include "tr_capture.h"
@@ -42,7 +43,8 @@ typedef struct tr_session {
     char display_id[64];
     char host_ip[64];
     bool direct;
-    int fps;
+    int fps; /* Viewer ceiling, independent of automatic quality changes. */
+    tr_stream_quality_t quality;
     uint32_t max_bitrate_bps;
     bool show_cursor;
     bool audio_enabled;
@@ -81,6 +83,7 @@ typedef struct tr_session {
 
 struct tr_host {
     tr_host_config_t cfg;
+    bool auto_quality;
     char web_dir[PATH_MAX];
     char hostname[128];
     const char *device_type;

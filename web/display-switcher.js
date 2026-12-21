@@ -2,6 +2,14 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export const MAX_INLINE_DISPLAYS = 4;
 
+// An explicitly selected physical output can be temporarily absent. Only
+// choose a default if the host allows fallback or the user has no selection.
+export function resolveDisplay(host, id) {
+  const match = host.displays.find((d) => d.id === id);
+  if (match || (id && host.displayReconnect === 'same-output')) return match;
+  return host.displays.find((d) => d.primary) || host.displays[0];
+}
+
 export function formatDisplayTooltip(display) {
   const name = display?.name || '';
   const w = Number(display?.width);

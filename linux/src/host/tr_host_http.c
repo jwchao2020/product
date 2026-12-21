@@ -1,5 +1,6 @@
 #include "tr_host_internal.h"
 #include "tr_settings.h"
+#include "tr_x11.h"
 
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -562,6 +563,12 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     }
 
     if (strcmp(req->path, "/api/clipboard") == 0) {
+#ifdef TAILREMOTE_HAS_X11
+        if (tr_x11_active()) {
+            tailhttp_send_error(conn, 403, "Use an active session for clipboard access.", NULL, false);
+            return;
+        }
+#endif
         tr_host_handle_clipboard(host, conn, req);
         return;
     }

@@ -192,6 +192,7 @@ export function initSession({
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onDisplayUnavailable,
   getInput,
   getTransfer,
 }) {
@@ -262,7 +263,9 @@ export function initSession({
     showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
     autoReconnectTimer = setTimeout(() => {
       autoReconnectTimer = null;
-      if (!hostUpdating && !suppressAutoReconnect && getDisplay()) connect();
+      if (hostUpdating || suppressAutoReconnect || !getDisplay()) return;
+      if (document.visibilityState !== 'visible') pendingReconnect = true;
+      else connect();
     }, delay);
     return true;
   }
@@ -275,6 +278,21 @@ export function initSession({
     if (resetAttempts) {
       startupRecoveryAttempts = 0;
       hevcTracker.reset();
+    }
+  }
+
+  // X11 intentionally pauses frames while the selected output is unplugged.
+  // Probe only on a video stall, never on every frame or healthy connection.
+  async function outputPaused(session, displayId) {
+    if (getHost()?.displayReconnect !== 'same-output') return false;
+    if (session.switching || getDisplay()?.id !== displayId) return true;
+    try {
+      const status = await api('/api/status');
+      return Boolean(session.switching) || getDisplay()?.id !== displayId ||
+        !status.displays.some((d) => d.id === displayId);
+    } catch {
+      // A failed status probe alone is no reason to tear down a connected peer.
+      return true;
     }
   }
 
@@ -308,6 +326,9 @@ export function initSession({
   };
 
   retireOnPageHide = () => {
+    suppressAutoReconnect = true;
+    clearAutoReconnect(true);
+    clearTimeout(foregroundWatchdog);
     ++version;
     retire(current, true);
     current = null;
@@ -453,6 +474,7 @@ export function initSession({
       const scheduleFirstFrameWatchdog = () => {
         if (firstFrameReady || session.firstFrameTimer || current !== session ||
             document.visibilityState !== 'visible' || hostUpdating || suppressAutoReconnect) return;
+        const displayId = getDisplay()?.id;
         session.firstFrameTimer = setTimeout(async () => {
           session.firstFrameTimer = null;
           if (current !== session || firstFrameReady || document.visibilityState !== 'visible' || hostUpdating || suppressAutoReconnect) return;
@@ -481,6 +503,11 @@ export function initSession({
               return;
             }
             const diagAfter = await readInboundVideoDiag(pc);
+            if (current !== session || firstFrameReady || document.visibilityState !== 'visible' || hostUpdating || suppressAutoReconnect) return;
+            if (await outputPaused(session, displayId)) {
+              scheduleFirstFrameWatchdog();
+              return;
+            }
             if (current !== session || firstFrameReady || document.visibilityState !== 'visible' || hostUpdating || suppressAutoReconnect) return;
             const hostCodecs = Array.isArray(getHost()?.codecs) ? getHost().codecs : [];
             const hostSupportsH264 = hostCodecs.length === 0 || hostCodecs.includes('H264');
@@ -696,6 +723,10 @@ export function initSession({
         showConnection(t('conn.reverseControl', { name: host.name }), true);
         $('reconnect').hidden = $('addVirtualButton').hidden = true;
         $('switchDirection').hidden = $('keepDirection').hidden = false;
+      } else if (host.displayReconnect === 'same-output' && error.code === 'display-unavailable' && onDisplayUnavailable) {
+        clearAutoReconnect(true);
+        video.srcObject = null;
+        onDisplayUnavailable(display.id);
       } else if (error.status && error.status >= 400 && error.status < 500) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
@@ -769,6 +800,7 @@ export function initSession({
           playVideo();
         }
         clearTimeout(foregroundWatchdog);
+        const displayId = getDisplay()?.id;
         readInboundVideoDiag(session.pc).then((before) => {
           if (before?.framesDecoded == null || current !== session) return;
           foregroundWatchdog = setTimeout(async () => {
@@ -776,6 +808,8 @@ export function initSession({
             const after = await readInboundVideoDiag(session.pc);
             if (current !== session || document.visibilityState !== 'visible') return;
             if (after?.framesDecoded != null && after.framesDecoded <= before.framesDecoded) {
+              if (await outputPaused(session, displayId)) return;
+              if (current !== session || document.visibilityState !== 'visible' || hostUpdating || suppressAutoReconnect) return;
               clearAutoReconnect(true);
               connect();
             }

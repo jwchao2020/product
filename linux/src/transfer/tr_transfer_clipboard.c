@@ -1,5 +1,8 @@
 #include "tr_transfer_internal.h"
 #include "tr_input.h"
+#ifdef TAILREMOTE_HAS_X11
+#include "tr_x11.h"
+#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -114,19 +117,15 @@ char *tr_transfer_clipboard_get_text(tr_transfer_t *t) {
     char mime[128] = {0};
     uint8_t *data = NULL;
     size_t len = 0;
-    if (tr_clipboard_read(mime, sizeof(mime), &data, &len) != 0 || !data) {
-        free(data);
-        return strdup("");
+    if (tr_clipboard_read(mime, sizeof(mime), &data, &len) == 0 && data) {
+        return (char *)data;
     }
-    char *out = (char *)malloc(len + 1);
-    if (!out) {
-        free(data);
-        return strdup("");
-    }
-    memcpy(out, data, len);
-    out[len] = '\0';
     free(data);
-    return out;
+#ifdef TAILREMOTE_HAS_X11
+    /* Distinguish an unavailable text selection from an intentional clear. */
+    if (tr_x11_active()) return NULL;
+#endif
+    return strdup("");
 }
 
 int tr_transfer_clipboard_set_text(tr_transfer_t *t, const char *text, size_t len) {
@@ -139,6 +138,12 @@ int tr_transfer_clipboard_set_html(tr_transfer_t *t, const char *html, size_t ht
                                    const char *fallback_text, size_t text_len) {
     (void)t;
     if (!html) return -1;
+#ifdef TAILREMOTE_HAS_X11
+    /* xclip advertises a single target. Prefer the plain version for terminals. */
+    if (fallback_text && text_len > 0 && tr_x11_active()) {
+        return tr_transfer_clipboard_set_text(t, fallback_text, text_len);
+    }
+#endif
     if (tr_clipboard_write("text/html", (const uint8_t *)html, html_len) == 0) {
         return 0;
     }

@@ -1,4 +1,6 @@
 #include "tr_host_internal.h"
+#include "tr_x11.h"
+#include "capture/tr_capture_session.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +74,31 @@ void tr_host_handle_control_state(tr_host_t *host, tailhttp_conn_t *conn,
                       active ? 16 : 17, NULL);
 }
 
+static void apply_stream_settings(tr_session_t *s, const tr_jv_t *body) {
+    /* A quality change can update FPS and bitrate together. Don't let a
+     * capture callback rebuild the encoder halfway through the update. */
+    pthread_mutex_lock(&s->media_mu);
+    const tr_jv_t *fv = tr_jv_get(body, "fps");
+    if (fv) tr_host_parse_valid_fps(fv, &s->fps);
+    if (tr_jv_bool(tr_jv_get(body, "updateBitrate"), false)) {
+        uint32_t cap = s->max_bitrate_bps;
+        if (tr_host_parse_bitrate_limit(body, &cap) && cap != s->max_bitrate_bps) {
+            s->max_bitrate_bps = cap;
+            tr_quality_limit(&s->quality, cap);
+            if (s->target_bitrate_bps > cap) s->target_bitrate_bps = cap;
+            if (s->rtc) tailrtc_set_bitrate_limits(s->rtc, 300000u, cap);
+            if (s->enc) tr_encoder_set_bitrate(s->enc, s->target_bitrate_bps);
+        }
+    }
+    if (s->cap) tr_capture_set_fps(s->cap, tr_quality_fps(&s->quality, s->fps));
+    const tr_jv_t *sc = tr_jv_get(body, "showCursor");
+    if (tr_jv_is_bool(sc)) {
+        s->show_cursor = tr_jv_bool(sc, s->show_cursor);
+        if (s->cap) tr_capture_set_show_cursor(s->cap, s->show_cursor);
+    }
+    pthread_mutex_unlock(&s->media_mu);
+}
+
 static tr_session_t *find_session_locked(tr_host_t *host, const char *sid, const char *owner) {
     for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
         tr_session_t *s = host->sessions[i];
@@ -84,7 +111,7 @@ static tr_session_t *find_session_locked(tr_host_t *host, const char *sid, const
 
 void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
                                    const tailhttp_req_t *req, bool is_direct_req) {
-    /* Path: /api/sessions/<id>[/stats|/audio|/stream|/display] */
+    /* Path: /api/sessions/<id>[/stats|/audio|/stream|/display|/clipboard] */
     const char *rest = req->path + strlen("/api/sessions/");
     const char *slash = strchr(rest, '/');
     char sid[64];
@@ -104,6 +131,24 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
 
     char owner[64];
     tr_host_get_caller_ip(host, req, is_direct_req, owner, sizeof(owner));
+
+#ifdef TAILREMOTE_HAS_X11
+    if (strcmp(sub, "/clipboard") == 0 && tr_x11_active() &&
+        (strcmp(req->method, "GET") == 0 || strcmp(req->method, "POST") == 0)) {
+        pthread_mutex_lock(&host->mu);
+        tr_session_t *s = find_session_locked(host, sid, owner);
+        bool active = s && s->direct == is_direct_req && atomic_load(&s->connected) &&
+                      !atomic_load(&s->tearing_down);
+        pthread_mutex_unlock(&host->mu);
+        if (!active) {
+            tailhttp_send_error(conn, 404, "Session closed", NULL, false);
+            return;
+        }
+        /* A selection owner may be slow. Never hold the session lock over X11 I/O. */
+        tr_host_handle_clipboard(host, conn, req);
+        return;
+    }
+#endif
 
     if (strcmp(req->method, "DELETE") == 0 && sub[0] == '\0') {
         bool need_wake = false;
@@ -143,6 +188,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         tr_jb_t jb;
         tr_jb_init(&jb, 512);
         tr_jb_obj_begin(&jb);
+        pthread_mutex_lock(&s->media_mu);
         tr_jb_kv_str(&jb, "encoderImplementation", s->backend[0] ? s->backend : "vaapi");
         tr_jb_kv_bool(&jb, "powerEfficientEncoder", true);
         tr_jb_kv_uint(&jb, "framesEncoded", atomic_load(&s->frames_encoded));
@@ -151,9 +197,13 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         tr_jb_kv_uint(&jb, "targetBitrate",
                       rstats.target_bitrate_bps ? rstats.target_bitrate_bps : s->target_bitrate_bps);
         tr_jb_kv_uint(&jb, "maxBitrate", s->max_bitrate_bps);
-        tr_jb_kv_int(&jb, "captureFps", s->fps);
+        tr_jb_kv_int(&jb, "captureFps", tr_quality_fps(&s->quality, s->fps));
+        tr_jb_kv_int(&jb, "requestedFps", s->fps);
+        tr_jb_kv_int(&jb, "qualityLevel", s->quality.level);
+        tr_jb_kv_bool(&jb, "autoQuality", !s->quality.disabled);
         tr_jb_kv_double(&jb, "totalEncodeTime", s->total_encode_sec);
         tr_jb_kv_str(&jb, "error", s->last_error);
+        pthread_mutex_unlock(&s->media_mu);
         if (npath[0]) tr_jb_kv_str(&jb, "networkPath", npath);
         tr_jb_obj_end(&jb);
         pthread_mutex_unlock(&host->mu);
@@ -222,26 +272,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tailhttp_send_error(conn, 404, "Session closed", NULL, false);
             return;
         }
-        int new_fps = s->fps;
-        const tr_jv_t *fv = tr_jv_get(body, "fps");
-        if (fv && tr_host_parse_valid_fps(fv, &new_fps)) s->fps = new_fps;
-        if (tr_jv_bool(tr_jv_get(body, "updateBitrate"), false)) {
-            uint32_t cap = s->max_bitrate_bps;
-            if (tr_host_parse_bitrate_limit(body, &cap)) {
-                s->max_bitrate_bps = cap;
-                if (s->rtc) tailrtc_set_bitrate_limits(s->rtc, 300000u, cap);
-                pthread_mutex_lock(&s->media_mu);
-                if (s->enc) tr_encoder_set_bitrate(s->enc, cap);
-                pthread_mutex_unlock(&s->media_mu);
-            }
-        }
-        const tr_jv_t *sc = tr_jv_get(body, "showCursor");
-        if (tr_jv_is_bool(sc)) {
-            s->show_cursor = tr_jv_bool(sc, s->show_cursor);
-            pthread_mutex_lock(&s->media_mu);
-            if (s->cap) tr_capture_set_show_cursor(s->cap, s->show_cursor);
-            pthread_mutex_unlock(&s->media_mu);
-        }
+        apply_stream_settings(s, body);
         pthread_mutex_unlock(&host->mu);
         tr_json_free(body);
         tailhttp_send_json(conn, 200, "{}", 2, NULL);
@@ -270,9 +301,22 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tailhttp_send_error(conn, 404, "Session closed", NULL, false);
             return;
         }
-        int new_fps = s->fps;
-        const tr_jv_t *fv = tr_jv_get(body, "fps");
-        if (fv && tr_host_parse_valid_fps(fv, &new_fps)) s->fps = new_fps;
+#ifdef TAILREMOTE_HAS_X11
+        if (tr_x11_active()) {
+            tr_display_t displays[TR_MAX_DISPLAYS];
+            int n = tr_x11_displays(displays, TR_MAX_DISPLAYS);
+            bool found = false;
+            for (int i = 0; i < n; ++i) {
+                if (strcmp(displays[i].id, disp_id) == 0) found = true;
+            }
+            if (!found) {
+                pthread_mutex_unlock(&host->mu);
+                tr_json_free(body);
+                tailhttp_send_error(conn, 404, "Display unavailable", "display-unavailable", false);
+                return;
+            }
+        }
+#endif
         pthread_mutex_lock(&s->media_mu);
         tr_capture_t *old_cap = s->cap;
         s->cap = NULL;
@@ -281,6 +325,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tr_capture_stop(old_cap);
             tr_capture_destroy(old_cap);
         }
+        apply_stream_settings(s, body);
         snprintf(s->display_id, sizeof(s->display_id), "%s", disp_id);
         if (s->input) {
             tr_input_set_output(s->input, s->display_id);
@@ -290,6 +335,7 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
         if (crc == 0) {
             pthread_mutex_lock(&s->media_mu);
             s->cap = new_cap;
+            if (atomic_load(&s->connected)) tr_capture_request_settle(new_cap);
             pthread_mutex_unlock(&s->media_mu);
         } else if (new_cap) {
             tr_capture_destroy(new_cap);

@@ -312,6 +312,9 @@ test('visibilitychange foreground watchdog checks decoded frame progress and rec
   const prevBroadcastChannel = globalThis.BroadcastChannel;
 
   let offerCalls = 0;
+  const host = { name: 'TestHost', codecs: ['H264'] };
+  const unavailable = [];
+  let rejectOffer = false;
   const sentRaw = [];
   const frameReadings = [undefined, null, 10, 15, 15, 15, 0, 0];
   let activePc = null;
@@ -381,7 +384,13 @@ test('visibilitychange foreground watchdog checks decoded frame progress and rec
   globalThis.screen = { width: 1920, height: 1080 };
   globalThis.BroadcastChannel = undefined;
   globalThis.fetch = async (url) => {
-    if (String(url).includes('/api/offer')) offerCalls++;
+    if (url === '/api/status') return { ok: true, text: async () => JSON.stringify(host) };
+    if (url === '/api/offer') {
+      offerCalls++;
+      if (rejectOffer) {
+        return { ok: false, status: 404, text: async () => '{"code":"display-unavailable","error":"Display unavailable"}' };
+      }
+    }
     return {
       ok: true,
       status: 200,
@@ -408,13 +417,14 @@ test('visibilitychange foreground watchdog checks decoded frame progress and rec
     });
     initSession({
       touchViewer: false,
-      getHost: () => ({ name: 'TestHost', codecs: ['H264'] }),
+      getHost: () => host,
       getDisplay: () => ({ id: 'disp-1', pixelWidth: 1920, pixelHeight: 1080 }),
       getPrefs: () => ({ fps: 60, audio: false, codec: 'H264', dataSaver: false }),
       refreshSound: () => {},
       scheduleHide: () => {},
       onFirstFrame: () => {},
       onDisplayChange: () => async () => {},
+      onDisplayUnavailable: (id) => unavailable.push(id),
       getInput: () => ({ releaseAll() {} }),
       getTransfer: () => ({ resetSession() {}, showToast() {}, hasActionToast: () => false }),
     });
@@ -466,6 +476,63 @@ test('visibilitychange foreground watchdog checks decoded frame progress and rec
     t.mock.timers.tick(1200);
     await flush();
     assert.equal(offerCalls, 3);
+
+    await t.test('same-output keeps a connected peer while its monitor is unplugged', async () => {
+      host.displayReconnect = 'same-output';
+      host.displays = [{ id: 'disp-2', primary: true }];
+      markSessionActive();
+      const peer = activePc;
+      onVisibilityChange({ type: 'visibilitychange' });
+      await flush();
+      t.mock.timers.tick(1200);
+      await flush();
+      assert.equal(peer.closed, false);
+      assert.equal(offerCalls, 3);
+
+      // When the output exists a real decoder stall must still recover.
+      host.displays.push({ id: 'disp-1' });
+      onVisibilityChange({ type: 'visibilitychange' });
+      await flush();
+      t.mock.timers.tick(1200);
+      await flush();
+      assert.equal(offerCalls, 4);
+    });
+
+    await t.test('unplug before first frame does not exhaust startup retries', async () => {
+      host.displays = [];
+      video.readyState = 0;
+      activePc.connectionState = 'connected';
+      activePc.onconnectionstatechange();
+      for (let i = 0; i < 4; i++) {
+        t.mock.timers.tick(1500);
+        await flush();
+        t.mock.timers.tick(2500);
+        await flush();
+      }
+      assert.equal(offerCalls, 4);
+      assert.equal(activePc.closed, false);
+      host.displays = [{ id: 'disp-1' }];
+      video.readyState = 4;
+      markSessionActive();
+      t.mock.timers.tick(4000);
+      await flush();
+      assert.equal(offerCalls, 4);
+    });
+
+    await t.test('temporary offer 404 waits for the exact output and pagehide cancels retries', async () => {
+      rejectOffer = true;
+      await sessionMod.connect();
+      assert.deepEqual(unavailable, ['disp-1']);
+      assert.equal(sessionMod.current, null);
+      rejectOffer = false;
+      await sessionMod.connect();
+      activePc.connectionState = 'failed';
+      activePc.onconnectionstatechange();
+      sessionMod.retireOnPageHide();
+      t.mock.timers.tick(5000);
+      await flush();
+      assert.equal(offerCalls, 6);
+    });
   } finally {
     sessionMod.stopSession?.();
     t.mock.timers.reset();

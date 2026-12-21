@@ -5,6 +5,7 @@
 #include "tr_gnome.h"
 #include "tr_x11.h"
 #include "tr_capture_internal.h"
+#include "tr_capture_session.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 
 #include <errno.h>
@@ -149,8 +150,6 @@ static void *capture_thread_main(void *arg) {
     }
     cap->worker_started = true;
 
-    int fps = cap->target_fps > 0 ? cap->target_fps : 60;
-    int64_t frame_interval_us = 1000000LL / (int64_t)fps;
     int64_t next_capture_us   = 0;
     int64_t last_ready_us     = 0;
     int64_t last_emit_us      = 0;
@@ -302,6 +301,8 @@ static void *capture_thread_main(void *arg) {
             has_any_frame        = true;
             cap->use_damage_next = (cap->screencopy_ver >= 2);
 
+            int fps = atomic_load(&cap->target_fps);
+            int64_t frame_interval_us = 1000000LL / fps;
             bool need_pace = (cap->monitor_hz > 0 && fps < cap->monitor_hz);
             bool pace_ok   = !need_pace || (last_ready_us == 0) ||
                              (t_ready - last_ready_us >= frame_interval_us - 2000LL);
@@ -374,9 +375,40 @@ exit_loop:
 static void wake_capture_thread(tr_capture_t *cap) {
     if (cap && cap->wake_fd >= 0) {
         uint64_t one = 1;
-        ssize_t ign = write(cap->wake_fd, &one, sizeof(one));
-        (void)ign;
+        while (write(cap->wake_fd, &one, sizeof(one)) < 0 && errno == EINTR) {}
     }
+}
+
+/* The capture thread owns event_fd (optional) and drains it on its next pass. */
+bool tr_capture_wait(tr_capture_t *cap, int event_fd, int64_t timeout_us) {
+    struct pollfd fds[] = {{.fd = cap->wake_fd, .events = POLLIN},
+                           {.fd = event_fd, .events = POLLIN}};
+    struct timespec ts = {.tv_sec = timeout_us / 1000000, .tv_nsec = (timeout_us % 1000000) * 1000};
+    int rc = ppoll(fds, 2, timeout_us < 0 ? NULL : &ts, NULL);
+    if (rc < 0 && errno != EINTR) return false;
+    if ((fds[0].revents | fds[1].revents) & (POLLHUP | POLLERR | POLLNVAL)) return false;
+    if (fds[0].revents & POLLIN) {
+        uint64_t value;
+        if (read(cap->wake_fd, &value, sizeof(value)) < 0 && errno != EAGAIN && errno != EINTR) return false;
+    }
+    return !atomic_load(&cap->stop_req);
+}
+
+bool tr_capture_wait_connected(tr_capture_t *cap) {
+    while (cap->connected && !atomic_load(cap->connected)) {
+        if (atomic_load(&cap->stop_req) || !tr_capture_wait(cap, -1, -1)) return false;
+    }
+    return !atomic_load(&cap->stop_req);
+}
+
+void tr_capture_bind_session(tr_capture_t *cap, tr_input_t *input, atomic_bool *connected) {
+    cap->session_input = input;
+    cap->connected = connected;
+}
+
+void tr_capture_set_fps(tr_capture_t *cap, int fps) {
+    if (cap && fps > 0 && atomic_exchange(&cap->target_fps, fps) != fps)
+        wake_capture_thread(cap);
 }
 
 tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
@@ -409,7 +441,7 @@ tr_capture_t *tr_capture_create(const char *display_id, int target_fps,
     if (display_id && display_id[0] != '\0') {
         snprintf(cap->display_id, sizeof(cap->display_id), "%s", display_id);
     }
-    cap->target_fps = target_fps > 0 ? target_fps : 60;
+    atomic_init(&cap->target_fps, target_fps > 0 ? target_fps : 60);
     cap->on_frame   = on_frame;
     cap->userdata   = userdata;
     atomic_init(&cap->active, false);
@@ -433,7 +465,7 @@ int tr_capture_start(tr_capture_t *cap) {
 #endif
 #ifdef TAILREMOTE_HAS_GNOME
     if (tr_gnome_active()) {
-        if (!cap->gnome_input || !cap->connected) return -1;
+        if (!cap->session_input || !cap->connected) return -1;
         worker = tr_gnome_capture;
     }
 #endif

@@ -1,4 +1,3 @@
-import { api } from './api.js';
 import { localizeError, localizeUnexpectedResponse, t } from './i18n.js';
 import { formatBytes, uploadPastedFiles } from './transfer-queue.js';
 
@@ -65,6 +64,7 @@ function copyTextViaExecCommand(text) {
 
 export function installClipboard({
   getCurrent,
+  usesX11Clipboard = () => false,
   getHostName,
   showTransferToast,
   hideTransferToast,
@@ -185,11 +185,19 @@ export function installClipboard({
 
   function sessionKey(sess) {
     if (!sess) return null;
+    if (usesX11Clipboard()) {
+      if (!sess.id || sess.pc?.connectionState !== 'connected') return null;
+      // A transient disconnect also invalidates queued jobs, even if the same ID reconnects.
+      if (lastSessionKey?.x11ID === sess.id) return lastSessionKey;
+      return { x11ID: sess.id, controller: new AbortController() };
+    }
     return sess.id !== undefined ? sess.id : sess;
   }
 
   function resetClipboardState(nextKey = null) {
+    if (lastSessionKey?.x11ID) lastSessionKey.controller.abort();
     lastSessionKey = nextKey;
+    lastLocalSig = null;
     remoteClipboardVersion++;
     remoteOwnsClipboard = false;
     leftSinceRemoteOwnership = false;
@@ -216,15 +224,17 @@ export function installClipboard({
     resetClipboardState(null);
   }
 
-  window.addEventListener('blur', () => {
+  function leaveViewer() {
     pasteHintShown = false;
     if (remoteOwnsClipboard) leftSinceRemoteOwnership = true;
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      pasteHintShown = false;
-      if (remoteOwnsClipboard) leftSinceRemoteOwnership = true;
+    if (lastSessionKey?.x11ID) {
+      clipboardGetAbort?.abort();
+      cancelPendingClipboardWrite();
     }
+  }
+  window.addEventListener('blur', leaveViewer);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) leaveViewer();
   });
 
   const textSig = (text) => `text:${text.length}:${text}`;
@@ -281,13 +291,16 @@ export function installClipboard({
     }
   }
 
-  async function fetchClipboardJson(method = 'GET', body, signal) {
-    const response = await fetch('/api/clipboard', {
+  async function fetchClipboardJson(sessKey, method, body, signal) {
+    const path = sessKey?.x11ID
+      ? '/api/sessions/' + encodeURIComponent(sessKey.x11ID) + '/clipboard'
+      : '/api/clipboard';
+    const response = await fetch(path, {
       method,
       cache: 'no-store',
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
+      signal: signal ?? sessKey?.controller?.signal,
     });
     const text = await response.text();
     let data;
@@ -305,9 +318,12 @@ export function installClipboard({
     return data;
   }
 
-  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq) {
+  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq, dropSessionKey) {
     const payload = { files };
     const commitSess = activeSessionKey();
+    if ((dropSessionKey?.x11ID || usesX11Clipboard()) && (!commitSess || commitSess !== dropSessionKey)) {
+      throw new Error(t('transfer.cancelled'));
+    }
     const sameSession = Boolean(
       commitSess && autoPaste?.sessionKey && commitSess === autoPaste.sessionKey,
     );
@@ -335,7 +351,7 @@ export function installClipboard({
     pendingRemoteAfterPostSessionKey = null;
     clipboardGetDirty = false;
     try { clipboardGetAbort?.abort(); } catch {}
-    const commitRes = await api('/api/clipboard', 'POST', payload);
+    const commitRes = await fetchClipboardJson(commitSess, 'POST', payload);
     if (commitSess && activeSessionKey() === commitSess && commitVersion === remoteClipboardVersion) {
       remoteOwnsClipboard = false;
       leftSinceRemoteOwnership = false;
@@ -380,8 +396,8 @@ export function installClipboard({
       local = await readLocalClipboard();
     }
     if (activeSessionKey() !== sessKey) return false;
-    if (local === null) {
-      if (!pasteHintShown && showClipboardSurface) {
+    if (local === null || (sessKey.x11ID && local.kind === 'empty')) {
+      if ((!pasteHintShown || sessKey.x11ID) && showClipboardSurface) {
         pasteHintShown = true;
         clipboardToastActive = true;
         const label = t('transfer.pasteTo', { name: getHostName() });
@@ -406,7 +422,8 @@ export function installClipboard({
                 if (payload.kind === 'empty') return;
                 const ok = await syncClipboardBeforePaste(payload, { force: true });
                 if (ok && activeSessionKey() === sessKey) {
-                  showTransferToast(t('transfer.copiedToClipboard'), { autoHideMs: 2500 });
+                  const msg = sessKey.x11ID ? t('transfer.toastPasteManual', { shortcut: 'Ctrl+V' }) : t('transfer.copiedToClipboard');
+                  showTransferToast(msg, { autoHideMs: 2500 });
                 }
               },
               onClose: () => {
@@ -418,7 +435,8 @@ export function installClipboard({
           autoHideMs: 8000,
         });
       }
-      return true;
+      // Never inject Ctrl+V with unknown, potentially stale X11 clipboard contents.
+      return !sessKey.x11ID;
     }
     if (local.kind === 'empty') return true;
     if (!force && remoteOwnsClipboard && !leftSinceRemoteOwnership) return true;
@@ -435,6 +453,7 @@ export function installClipboard({
       if (!force && lastLocalSig !== null && local.sig === lastLocalSig) return true;
 
       const postVersion = ++remoteClipboardVersion;
+      if (sessKey.x11ID) clearActiveClipboardToast(true);
       cancelPendingClipboardWrite();
       pendingRemoteAfterPost = false;
       pendingRemoteAfterPostSessionKey = null;
@@ -445,19 +464,19 @@ export function installClipboard({
       clipboardPostSessionKey = sessKey;
       clipboardPostInFlight++;
       try {
-        if (local.kind === 'files') {
-          await uploadPastedFiles(local.files);
-        } else if (local.kind === 'html') {
-          await fetchClipboardJson('POST', { html: local.html, text: local.text });
-        } else if (local.kind === 'text') {
-          await fetchClipboardJson('POST', { text: local.text });
-        }
+        const payload = local.kind === 'files'
+          ? { files: await uploadPastedFiles(local.files) }
+          : local.kind === 'html' ? { html: local.html, text: local.text } : { text: local.text };
+        if (activeSessionKey() !== sessKey) return false;
+        await fetchClipboardJson(sessKey, 'POST', payload);
         if (activeSessionKey() !== sessKey) return false;
         if (postVersion === remoteClipboardVersion) {
-          remoteOwnsClipboard = false;
+          // A manual paste populates the remote selection for the next Ctrl+V.
+          remoteOwnsClipboard = Boolean(sessKey.x11ID && force);
           leftSinceRemoteOwnership = false;
-          lastLocalSig = local.sig;
-          if (!inFlightPostEchoConsumed) expectPostEcho(local.sig);
+          // Without X11 notifications an identical paste may need to replace a new selection.
+          lastLocalSig = sessKey.x11ID ? null : local.sig;
+          if (!sessKey.x11ID && !inFlightPostEchoConsumed) expectPostEcho(local.sig);
         }
         return true;
       } catch (err) {
@@ -494,6 +513,7 @@ export function installClipboard({
   function snapshotLocalForRemoteOwnership(version) {
     remoteOwnsClipboard = true;
     leftSinceRemoteOwnership = Boolean(document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    if (usesX11Clipboard()) return;
     localSnapshot = (async () => {
       const local = await readLocalClipboard();
       if (version === remoteClipboardVersion && local && local.kind !== 'empty') {
@@ -530,11 +550,11 @@ export function installClipboard({
     if (version !== remoteClipboardVersion || typeof text !== 'string') return;
     if (isPostInFlightFor(cur)) return;
     const sig = textSig(text);
-    const label = t('transfer.copiedOn', { name: getHostName() });
+    const label = cur.x11ID ? t('transfer.copySelected') : t('transfer.copiedOn', { name: getHostName() });
     const markCopied = () => {
       remoteOwnsClipboard = false;
       leftSinceRemoteOwnership = false;
-      lastLocalSig = sig;
+      lastLocalSig = cur.x11ID ? null : sig;
     };
     const openCopySurface = () => {
       if (!showClipboardSurface || !text) return;
@@ -585,6 +605,10 @@ export function installClipboard({
         autoHideMs: 8000,
       });
     };
+    if (cur.x11ID && !navigator.clipboard?.writeText) {
+      openCopySurface();
+      return;
+    }
     if (
       !navigator.clipboard?.writeText ||
       (!fromUserGesture && (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())))
@@ -601,6 +625,7 @@ export function installClipboard({
           clipboardToastActive = false;
           hideTransferToast();
           restoreStageFocus?.();
+          if (cur.x11ID) showTransferToast(t('transfer.copiedLocally'), { autoHideMs: 2500 });
         }
       }
     } catch {
@@ -614,9 +639,41 @@ export function installClipboard({
     }
   }
 
+  // X11 reads are initiated only by clicking the toolbar button or the copy/cut prompt.
+  async function pullRemoteClipboard() {
+    const cur = activeSessionKey();
+    if (!cur?.x11ID || document.hidden) return;
+    clearActiveClipboardToast(true);
+    cancelPendingClipboardWrite();
+    clipboardGetAbort?.abort();
+    const version = ++remoteClipboardVersion;
+    const controller = new AbortController();
+    clipboardGetAbort = controller;
+    const isCurrent = () => !controller.signal.aborted && !document.hidden &&
+      activeSessionKey() === cur && version === remoteClipboardVersion;
+    try {
+      await clipboardPostChain;
+      if (!isCurrent()) return;
+      const data = await fetchClipboardJson(cur, 'GET', undefined, controller.signal);
+      if (!isCurrent()) return;
+      if (typeof data?.text !== 'string' || !data.text) {
+        showTransferToast(t('transfer.noRemoteText'), { autoHideMs: 3000 });
+        return;
+      }
+      pendingClipboardWrite = { text: data.text, version, sessKey: cur, fromUserGesture: true };
+      await drainClipboardWrites();
+    } catch (err) {
+      if (err?.name !== 'AbortError' && isCurrent()) {
+        showTransferToast(err.status === 422 ? t('transfer.noRemoteText') : err.message, { autoHideMs: 4000 });
+      }
+    } finally {
+      if (clipboardGetAbort === controller) clipboardGetAbort = null;
+    }
+  }
+
   function scheduleClipboardGet(sessKey) {
     const cur = sessKey || activeSessionKey();
-    if (!cur) return Promise.resolve();
+    if (!cur || cur.x11ID) return Promise.resolve();
     if (clipboardGetInFlight) {
       clipboardGetDirty = true;
       return clipboardGetInFlight;
@@ -630,7 +687,7 @@ export function installClipboard({
         clipboardGetAbort = controller;
         let data;
         try {
-          data = await fetchClipboardJson('GET', undefined, controller.signal);
+          data = await fetchClipboardJson(cur, 'GET', undefined, controller.signal);
         } catch (err) {
           if (err?.name !== 'AbortError' && activeSessionKey() === cur && version === remoteClipboardVersion) {
             showTransferToast(err.message, { autoHideMs: 4000 });
@@ -663,6 +720,7 @@ export function installClipboard({
   async function handleRemoteMessage(msg) {
     const sessKey = activeSessionKey();
     if (!sessKey) return;
+    if (sessKey.x11ID && msg.type !== 'clipboard-file') return;
     if (msg.type === 'clipboard-rich') {
       cancelPendingClipboardWrite();
       clearActiveClipboardToast(true);
@@ -724,15 +782,30 @@ export function installClipboard({
   }
 
   function noteRemoteClipboardAction() {
-    if (!activeSessionKey()) return;
+    const sessKey = activeSessionKey();
+    if (!sessKey) return;
     cancelPendingClipboardWrite();
     clearActiveClipboardToast(true);
     pendingRemoteAfterPost = false;
     pendingRemoteAfterPostSessionKey = null;
     clipboardGetDirty = false;
     try { clipboardGetAbort?.abort(); } catch {}
-    snapshotLocalForRemoteOwnership(++remoteClipboardVersion);
+    const version = ++remoteClipboardVersion;
+    snapshotLocalForRemoteOwnership(version);
+    if (sessKey.x11ID) {
+      // Ctrl+C can also interrupt a terminal process. Never fetch just because it was pressed.
+      clipboardToastActive = true;
+      showTransferToast(getHostName(), {
+        actionLabel: t('transfer.pullClipboard'),
+        onAction: () => {
+          if (activeSessionKey() === sessKey && version === remoteClipboardVersion) {
+            void pullRemoteClipboard();
+          }
+        },
+        autoHideMs: 8000,
+      });
+    }
   }
 
-  return { activeSessionKey, resetSession, commitDroppedFiles, syncClipboardBeforePaste, noteRemoteClipboardAction, handleRemoteMessage };
+  return { activeSessionKey, resetSession, commitDroppedFiles, syncClipboardBeforePaste, noteRemoteClipboardAction, pullRemoteClipboard, handleRemoteMessage };
 }

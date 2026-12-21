@@ -1,5 +1,6 @@
 #include "tr_host_internal.h"
 #include "tr_wayland_dnd.h"
+#include "tr_x11.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -90,10 +91,14 @@ void tr_host_handle_drop_target(tr_host_t *host, tailhttp_conn_t *conn, const ta
 void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req) {
     if (strcmp(req->method, "GET") == 0) {
         char *text = tr_transfer_clipboard_get_text(host->transfer);
+        if (!text) {
+            tailhttp_send_error(conn, 422, "No text available on remote clipboard.", NULL, false);
+            return;
+        }
         tr_jb_t jb;
-        tr_jb_init(&jb, (text ? strlen(text) : 0) + 64);
+        tr_jb_init(&jb, strlen(text) + 64);
         tr_jb_obj_begin(&jb);
-        tr_jb_kv_str(&jb, "text", text ? text : "");
+        tr_jb_kv_str(&jb, "text", text);
         tr_jb_obj_end(&jb);
         free(text);
         size_t jlen = 0;
@@ -117,7 +122,8 @@ void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tail
     if (tr_jv_is_str(jhtml)) {
         const char *h = tr_jv_str(jhtml, "");
         const char *t = tr_jv_str(jtext, "");
-        int rc = tr_transfer_clipboard_set_html(host->transfer, h, strlen(h), t, strlen(t));
+        size_t text_len = tr_jv_is_str(jtext) ? tr_jv_len(jtext) : 0;
+        int rc = tr_transfer_clipboard_set_html(host->transfer, h, tr_jv_len(jhtml), t, text_len);
         tr_json_free(body);
         if (rc != 0) tailhttp_send_error(conn, 400, "Clipboard write failed.", NULL, false);
         else tailhttp_send_json(conn, 200, "{}", 2, NULL);
@@ -125,7 +131,7 @@ void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tail
     }
     if (tr_jv_is_str(jtext)) {
         const char *t = tr_jv_str(jtext, "");
-        int rc = tr_transfer_clipboard_set_text(host->transfer, t, strlen(t));
+        int rc = tr_transfer_clipboard_set_text(host->transfer, t, tr_jv_len(jtext));
         tr_json_free(body);
         if (rc != 0) tailhttp_send_error(conn, 400, "Clipboard write failed.", NULL, false);
         else tailhttp_send_json(conn, 200, "{}", 2, NULL);
@@ -142,6 +148,11 @@ void tr_host_handle_clipboard(tr_host_t *host, tailhttp_conn_t *conn, const tail
         bool want_paste = tr_jv_bool(tr_jv_get(body, "paste"), false) &&
                           tr_jv_is_num(tr_jv_get(body, "x")) &&
                           tr_jv_is_num(tr_jv_get(body, "y"));
+#ifdef TAILREMOTE_HAS_X11
+        /* X11 supports a URI selection. Avoid the Wayland drop path and
+         * global input fallback while a session's monitor might be absent. */
+        if (tr_x11_active()) want_paste = false;
+#endif
         char err[256] = {0};
 
         if (want_paste) {
